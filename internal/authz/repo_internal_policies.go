@@ -514,4 +514,21 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 			},
 		},
 	},
+	constants.InternalTaskKeystoreRenewRole: {
+		{
+			ID: constants.InternalTaskKeystoreRenewPolicy,
+			ResourceTypes: []Resource[RepoResourceType, RepoAction]{
+				{
+					// First+List+Count: RenewKeystoreLease reads the stored
+					// KeystoreConfig via GetTenantConfigByType (ProcessInBatch).
+					Type: RepoResourceTypeTenantconfig,
+					Actions: []RepoAction{
+						RepoActionFirst,
+						RepoActionList,
+						RepoActionCount,
+					},
+				},
+			},
+		},
+	},
 }
