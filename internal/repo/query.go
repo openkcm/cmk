@@ -43,6 +43,7 @@ const (
 	VersionField        QueryField = "version"
 	NativeIDField       QueryField = "native_id"
 	StateField          QueryField = "state"
+	WorkflowStateField  QueryField = "workflow_state"
 	StatusField         QueryField = "status"
 	ArtifactField       QueryField = "artifact"
 	UserField           QueryField = "user"
@@ -237,6 +238,10 @@ func NotEq(v any) Key {
 
 func Gt(v any) Key {
 	return Key{Value: v, Operation: GreaterThan}
+}
+
+func Gte(v any) Key {
+	return Key{Value: v, Operation: GreaterThanOrEqual}
 }
 
 func Lt(v any) Key {

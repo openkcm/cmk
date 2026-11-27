@@ -1411,8 +1411,6 @@ func (w *WorkflowManager) getWorkflowLifecycleWithEligibility(
 // associates the approver groups with the workflow, and records the related key configurations.
 // Then, it transitions the workflow to the next state.
 // This is wrapped in a transaction to ensure that DB state is consistent
-//
-//nolint:cyclop
 func (w *WorkflowManager) addDBAssociations(
 	ctx context.Context,
 	userID string,
@@ -1435,10 +1433,6 @@ func (w *WorkflowManager) addDBAssociations(
 			if err != nil {
 				return errs.Wrap(ErrAddApproversDB, err)
 			}
-		}
-
-		if err := w.ensureInitiatorTask(ctx, workflow.ID, userID); err != nil {
-			return errs.Wrap(ErrAddApproversDB, err)
 		}
 
 		for _, g := range groups {
@@ -1501,11 +1495,6 @@ func (w *WorkflowManager) checkOngoingWorkflowForArtifact(
 	return count > 0, nil
 }
 
-// updateApproverDecisionAndApplyTransition updates the approver
-// decision and applies the transition to the wf.
-// This is wrapped in a transaction to ensure that DB state is
-// consistent in case of errors.
-//
 //nolint:cyclop
 func (w *WorkflowManager) applyTransition(
 	ctx context.Context,
@@ -1516,7 +1505,6 @@ func (w *WorkflowManager) applyTransition(
 	var capturedEligibleApproverIDs map[string]bool
 
 	err := w.repo.Transaction(ctx, func(ctx context.Context) error {
-		// For approve/reject transitions, fetch eligible approvers BEFORE creating lifecycle
 		eligibleApproverIDs := w.fetchEligibilityForVote(ctx, workflow, transition)
 		capturedEligibleApproverIDs = eligibleApproverIDs
 
@@ -1525,49 +1513,44 @@ func (w *WorkflowManager) applyTransition(
 			return err
 		}
 
-		// For approve/reject transitions, fetch approver and check eligibility once
 		var approver *model.WorkflowApprover
-		if transition == wf.TransitionApprove || transition == wf.TransitionReject {
-			var err error
+		switch transition {
+		case wf.TransitionApprove, wf.TransitionReject:
 			approver, err = w.fetchAndValidateApprover(ctx, workflow, userID)
 			if err != nil {
 				return err
 			}
-		}
-
-		if transition == wf.TransitionConfirm {
-			var err error
+		case wf.TransitionConfirm:
 			approver, err = w.fetchInitiatorTask(ctx, workflow.ID, userID)
 			if err != nil && !errors.Is(err, repo.ErrNotFound) {
 				return errs.Wrap(ErrCheckWorkflowEligibility, err)
 			}
+		default:
+			// no approver needed for Create, Revoke, Expire, Execute, Fail
 		}
 
-		// Update decision in database based on transition type
-		txErr := w.recordTransitionInDB(ctx, transition, approver)
-		if txErr != nil {
+		if txErr := w.recordTransitionInDB(ctx, transition, approver); txErr != nil {
 			return txErr
 		}
 
-		// Apply the transition - the state machine now uses eligibility-filtered approvers
-		transitionErr := workflowLifecycle.ValidateAndApplyTransition(ctx, transition)
-		if transitionErr != nil {
+		if transitionErr := workflowLifecycle.ValidateAndApplyTransition(ctx, transition); transitionErr != nil {
 			return errs.Wrap(ErrApplyTransition, transitionErr)
 		}
 
-		err = w.HandleTerminalWorkflow(ctx, workflow)
-		if err != nil {
-			return err
+		// Create the initiator task lazily when the workflow enters WAIT_CONFIRMATION.
+		if workflow.State == model.WorkflowStateWaitConfirmation {
+			if err := w.ensureInitiatorTask(ctx, workflow.ID, workflow.InitiatorID); err != nil {
+				return errs.Wrap(ErrApplyTransition, err)
+			}
 		}
 
-		// After vote, check if we should auto-reject due to mathematical impossibility
-		w.attemptAutoReject(ctx, workflow, transition, capturedEligibleApproverIDs)
-
-		return nil
+		return w.HandleTerminalWorkflow(ctx, workflow)
 	})
 	if err != nil {
 		return errs.Wrap(ErrInDBTransaction, err)
 	}
+
+	w.attemptAutoReject(ctx, workflow, transition, capturedEligibleApproverIDs)
 
 	return nil
 }
