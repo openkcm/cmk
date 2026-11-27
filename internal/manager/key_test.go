@@ -2811,6 +2811,19 @@ func TestEnqueuePendingStateSync(t *testing.T) {
 
 		assert.Equal(t, 1, mockClient.EnqueueCallCount, "enqueue was attempted")
 	})
+
+	t.Run("skips enqueue when async client is nil", func(t *testing.T) {
+		km, _, ctx, keyConfig := SetupKeyTestWithAsyncClient(t, nil)
+		km.SetAsyncClient(nil)
+
+		key := testutils.NewKey(func(k *model.Key) {
+			k.ID = uuid.New()
+			k.KeyConfigurationID = keyConfig.ID
+			k.KeyType = constants.KeyTypeBYOK
+		})
+
+		km.EnqueuePendingStateSync(ctx, key)
+	})
 }
 
 // SetupKeyTestWithAsyncClient sets up a KeyManager with a real async client mock for testing

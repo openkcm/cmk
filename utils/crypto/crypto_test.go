@@ -50,7 +50,7 @@ func TestGeneratePrivateKey(t *testing.T) {
 
 func TestSignatureHandler(t *testing.T) {
 	signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
-	signer, verifier, err := cryptoUtils.NewSinatureHandler(signingKey, []config.MessageKey{trustedKey})
+	signer, verifier, err := cryptoUtils.NewSignatureHandler(signingKey, []config.MessageKey{trustedKey})
 	require.NoError(t, err)
 	body := []byte("message to sign")
 	token, err := signer.Sign(t.Context(), body)
@@ -80,7 +80,7 @@ func TestSignatureHandler(t *testing.T) {
 	t.Run("rejects unknown key ID", func(t *testing.T) {
 		unknownKey := signingKey
 		unknownKey.KeyID = "unknown-key"
-		unknownSigner, _, err := cryptoUtils.NewSinatureHandler(unknownKey, []config.MessageKey{trustedKey})
+		unknownSigner, _, err := cryptoUtils.NewSignatureHandler(unknownKey, []config.MessageKey{trustedKey})
 		require.NoError(t, err)
 		unknownToken, err := unknownSigner.Sign(t.Context(), body)
 		require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestSignatureHandler(t *testing.T) {
 	t.Run("rejects untrusted issuer", func(t *testing.T) {
 		untrustedKey := signingKey
 		untrustedKey.Issuer = "untrusted"
-		untrustedSigner, _, err := cryptoUtils.NewSinatureHandler(untrustedKey, []config.MessageKey{trustedKey})
+		untrustedSigner, _, err := cryptoUtils.NewSignatureHandler(untrustedKey, []config.MessageKey{trustedKey})
 		require.NoError(t, err)
 		untrustedToken, err := untrustedSigner.Sign(t.Context(), body)
 		require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestSignatureHandler(t *testing.T) {
 	t.Run("multiple trusted keys and wrong private key", func(t *testing.T) {
 		otherSigning, otherTrusted := testutils.NewMessageSigningKeys(t)
 		otherSigning.KeyID, otherTrusted.KeyID = "other-key", "other-key"
-		otherSigner, multiVerifier, err := cryptoUtils.NewSinatureHandler(otherSigning, []config.MessageKey{trustedKey, otherTrusted})
+		otherSigner, multiVerifier, err := cryptoUtils.NewSignatureHandler(otherSigning, []config.MessageKey{trustedKey, otherTrusted})
 		require.NoError(t, err)
 		otherToken, err := otherSigner.Sign(t.Context(), body)
 		require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestSignatureHandler(t *testing.T) {
 
 		// Claim a trusted identity but sign with a different private key.
 		otherSigning.KeyID = signingKey.KeyID
-		wrongSigner, _, err := cryptoUtils.NewSinatureHandler(otherSigning, []config.MessageKey{trustedKey})
+		wrongSigner, _, err := cryptoUtils.NewSignatureHandler(otherSigning, []config.MessageKey{trustedKey})
 		require.NoError(t, err)
 		wrongToken, err := wrongSigner.Sign(t.Context(), body)
 		require.NoError(t, err)
@@ -124,7 +124,7 @@ func TestSignatureHandler(t *testing.T) {
 		private, public := signingKey, trustedKey
 		private.Key = commoncfg.SourceRef{Source: commoncfg.FileSourceValue, File: commoncfg.CredentialFile{Path: privatePath, Format: commoncfg.BinaryFileFormat}}
 		public.Key = commoncfg.SourceRef{Source: commoncfg.FileSourceValue, File: commoncfg.CredentialFile{Path: publicPath, Format: commoncfg.BinaryFileFormat}}
-		fileSigner, fileVerifier, err := cryptoUtils.NewSinatureHandler(private, []config.MessageKey{public})
+		fileSigner, fileVerifier, err := cryptoUtils.NewSignatureHandler(private, []config.MessageKey{public})
 		require.NoError(t, err)
 		fileToken, err := fileSigner.Sign(t.Context(), body)
 		require.NoError(t, err)
@@ -162,7 +162,7 @@ func TestSignatureHandlerConfigurationErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			signer, verifier, err := cryptoUtils.NewSinatureHandler(tt.signing, tt.trusted)
+			signer, verifier, err := cryptoUtils.NewSignatureHandler(tt.signing, tt.trusted)
 			require.ErrorIs(t, err, cryptoUtils.ErrNewSignatureHandler)
 			if tt.cause != nil {
 				require.ErrorIs(t, err, tt.cause)

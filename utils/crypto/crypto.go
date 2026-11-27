@@ -41,7 +41,7 @@ func GeneratePrivateKey(bitSize int) (*rsa.PrivateKey, error) {
 	return key, err
 }
 
-func NewSinatureHandler(
+func NewSignatureHandler(
 	signerKey config.MessageKey,
 	trustedKeys []config.MessageKey,
 ) (*jwtsigning.Signer, *jwtsigning.Verifier, error) {

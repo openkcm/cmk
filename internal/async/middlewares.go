@@ -12,9 +12,26 @@ import (
 
 	"github.com/openkcm/cmk/internal/config"
 	"github.com/openkcm/cmk/internal/log"
+	asyncUtils "github.com/openkcm/cmk/utils/async"
 )
 
 type Middleware func(asynq.HandlerFunc) asynq.HandlerFunc
+
+func VerifyMiddleware(next asynq.HandlerFunc) asynq.HandlerFunc {
+	return func(ctx context.Context, task *asynq.Task) error {
+		if len(task.Payload()) == 0 {
+			return next.ProcessTask(ctx, task)
+		}
+
+		verified, err := asyncUtils.VerifyPayload(ctx, task.Payload())
+		if err != nil {
+			log.Error(ctx, "rejecting task with invalid signature", err)
+			return err
+		}
+
+		return next.ProcessTask(ctx, asynq.NewTaskWithHeaders(task.Type(), verified, task.Headers()))
+	}
+}
 
 func TracingMiddleware(cfg config.Config) func(next asynq.HandlerFunc) asynq.HandlerFunc {
 	if !cfg.Telemetry.Traces.Enabled {

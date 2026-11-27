@@ -335,7 +335,7 @@ func createAMQPTargets(ctx context.Context, cfg *config.EventProcessor) (map[str
 	for _, r := range cfg.Targets {
 		target := orbital.TargetManager{}
 		if cfg.Signing.Enabled {
-			signer, verifier, err := crypto.NewSinatureHandler(cfg.Signing.SigningKey, r.TrustedKeys)
+			signer, verifier, err := crypto.NewSignatureHandler(cfg.Signing.SigningKey, r.TrustedKeys)
 			if err != nil {
 				return nil, err
 			}

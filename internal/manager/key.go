@@ -932,7 +932,7 @@ func (km *KeyManager) enqueuePendingStateSync(ctx context.Context, key *model.Ke
 		return
 	}
 	task := asynq.NewTask(config.TypePendingStateSync, payloadBytes)
-	info, err := km.asyncClient.Enqueue(task)
+	info, err := km.asyncClient.EnqueueContext(ctx, task)
 	if err != nil {
 		log.Error(ctx, "Failed to enqueue pending state sync task", err)
 		return
