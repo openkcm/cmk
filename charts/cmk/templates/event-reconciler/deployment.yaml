@@ -130,6 +130,9 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            - name: message-signing
+              mountPath: /etc/message-signing
+              readOnly: true
             # Only the file is mounted, so /etc/cmk keeps the image's files (migrations).
             - name: config
               mountPath: /etc/cmk/config.yaml
@@ -151,6 +154,9 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       volumes:
+        - name: message-signing
+          secret:
+            secretName: {{ include "cmk.fullname" . }}-event-reconciler-signing
         - name: config
           configMap:
             name: {{ include "cmk.fullname" . }}-event-reconciler-config

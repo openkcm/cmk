@@ -1347,6 +1347,16 @@ config:
   #     source: /queues/cmk.emea.tenants
   #     target: /queues/cmk.emea.tenants.replies
   tenantManager:
+    # -- Required message signing identity and RSA private key reference
+    #   issuer: cmk-tenant-manager-emea
+    #   keyID: signing-2026-01
+    #   privateKey: { source: file, file: { path: /etc/message-signing/private.pem, format: binary } }
+    signing: {}
+    # -- Registry public keys pinned by issuer and keyID (both must match its signatures).
+    # - issuer: registry
+    #   keyID: signing-2026-01
+    #   publicKey: { source: file, file: { path: /etc/message-signing/registry.pem, format: binary } }
+    trustedKeys: []
     # -- Connection security: `mtls` (TLS with a client certificate and SASL EXTERNAL) or
     # `insecure` (no client certificate; SASL ANONYMOUS); other types stop the tenant
     # manager. Example: `{ type: insecure }`.
@@ -1393,6 +1403,12 @@ config:
   #         target: /exchanges/cmk/eu20.requests
   #         source: /queues/cmk.eu20.replies
   eventProcessor:
+    # -- Required when targets are configured: this initiator's identity and RSA private key.
+    # signing:
+    #   issuer: cmk-event-reconciler
+    #   keyID: signing-2026-01
+    #   privateKey: { source: file, file: { path: /etc/message-signing/private.pem, format: binary } }
+    signing: {}
     # -- Connection security of all targets: `mtls` (TLS with a client certificate and SASL
     # EXTERNAL) or `insecure` (no client certificate; SASL ANONYMOUS). Example:
     # `{ type: insecure }`.
@@ -1401,7 +1417,10 @@ config:
     # -- One target per region, each with all four keys: `region` (the region of the
     # systems it serves), `amqp.url` (`amqps://<host>[:<port>]`, default port 5671;
     # **use `amqps://`**: with `amqp://` no TLS is used, even with `mtls`), `amqp.target`
-    # (address for requests), `amqp.source` (address for replies).
+    # (address for requests), `amqp.source` (address for replies). Each target also requires
+    # trustedKeys: [{ issuer: crypto-eu10, keyID: signing-2026-01,
+    #   publicKey: { source: file, file: { path: /etc/message-signing/eu10.pem, format: binary } } }].
+    # Trust is scoped per target; do not trust unrelated regions' keys on the same target.
     targets: []
     # -- Retries per task, with exponential backoff from 10 seconds up to 2 hours 50 minutes.
     # The default of 18 retries spans about one day; 0 means 18.

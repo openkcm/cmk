@@ -108,6 +108,29 @@ func TestDeploymentDefaults(t *testing.T) {
 	}
 }
 
+func TestMessageSigningSecrets(t *testing.T) {
+	for _, release := range []string{"cmk", "custom"} {
+		t.Run(release, func(t *testing.T) {
+			output, err := renderRelease(t, release)
+			if err != nil {
+				t.Fatalf("helm template failed: %v\n%s", err, output)
+			}
+			fullname := release
+			if release != "cmk" {
+				fullname += "-cmk"
+			}
+			for _, component := range []string{"tenant-manager", "event-reconciler"} {
+				name := fullname + "-" + component
+				checkContains(t, document(output, "Deployment", name), []string{
+					"mountPath: /etc/message-signing", "readOnly: true",
+					"secretName: " + name + "-signing",
+				}, nil)
+			}
+			checkContains(t, document(output, "Deployment", fullname), nil, []string{"message-signing"})
+		})
+	}
+}
+
 func TestDeploymentOptions(t *testing.T) {
 	tests := []struct {
 		name       string
