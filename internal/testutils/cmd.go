@@ -60,6 +60,8 @@ func CreateTestConfigFile(t *testing.T) *config.Config {
 	port, err := GetFreePort()
 	require.NoError(t, err, "failed to get free port")
 
+	signingKey, trustedKey := NewMessageSigningKeys(t)
+
 	cfg := &config.Config{
 		Application: commoncfg.Application{
 			Name: "test",
@@ -83,7 +85,9 @@ func CreateTestConfigFile(t *testing.T) *config.Config {
 			SecretRef: commoncfg.SecretRef{
 				Type: commoncfg.InsecureSecretType,
 			},
-			AMQP: amqpCfg,
+			AMQP:        amqpCfg,
+			SigningKey:  signingKey,
+			TrustedKeys: []config.MessageKey{trustedKey},
 		},
 		Plugins: NoopPluginConfigs(),
 	}

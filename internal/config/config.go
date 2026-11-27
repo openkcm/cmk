@@ -346,6 +346,8 @@ type HTTPServer struct {
 }
 
 type TenantManager struct {
+	SigningKey         MessageKey          `yaml:"signingKey"`
+	TrustedKeys        []MessageKey        `yaml:"trustedKeys"`
 	SecretRef          commoncfg.SecretRef `yaml:"secretRef"`
 	AMQP               AMQP                `yaml:"amqp"`
 	TerminationTimeout time.Duration       `yaml:"terminationTimeout" default:"48h"`
@@ -366,6 +368,7 @@ func (t *TenantManager) Validate() error {
 }
 
 type EventProcessor struct {
+	SigningKey        MessageKey          `yaml:"signingKey"`
 	SecretRef         commoncfg.SecretRef `yaml:"secretRef"`
 	Targets           []Target            `yaml:"targets"`
 	MaxReconcileCount uint64              `yaml:"maxReconcileCount"`
@@ -390,8 +393,9 @@ func (e *EventProcessor) Validate() error {
 }
 
 type Target struct {
-	Region string `yaml:"region"`
-	AMQP   AMQP   `yaml:"amqp"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+	Region      string       `yaml:"region"`
+	AMQP        AMQP         `yaml:"amqp"`
 }
 
 func (t *Target) validate() error {
@@ -406,6 +410,12 @@ type AMQP struct {
 	URL    string `yaml:"url"`
 	Target string `yaml:"target"`
 	Source string `yaml:"source"`
+}
+
+type MessageKey struct {
+	Issuer string              `yaml:"issuer"`
+	KeyID  string              `yaml:"keyId"`
+	Key    commoncfg.SourceRef `yaml:"key"`
 }
 
 func (a *AMQP) validate() error {

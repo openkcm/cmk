@@ -26,6 +26,7 @@ import (
 	_ "github.com/openkcm/cmk/internal/multitenancy/postgres"
 	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
 	"github.com/openkcm/cmk/internal/repo"
+	"github.com/openkcm/cmk/utils/crypto"
 )
 
 const (
@@ -332,6 +333,14 @@ func createAMQPTargets(ctx context.Context, cfg *config.EventProcessor) (map[str
 	}
 
 	for _, r := range cfg.Targets {
+		signer, verifier, err := crypto.NewSinatureHandler(cfg.SigningKey, r.TrustedKeys)
+		if err != nil {
+			return nil, err
+		}
+		handler, err := orbital.NewInitiatorSignatureHandler(signer, verifier)
+		if err != nil {
+			return nil, err
+		}
 		connInfo := amqp.ConnectionInfo{
 			URL:    r.AMQP.URL,
 			Target: r.AMQP.Target,
@@ -344,7 +353,10 @@ func createAMQPTargets(ctx context.Context, cfg *config.EventProcessor) (map[str
 		}
 
 		targets[r.Region] = orbital.TargetManager{
-			Client: client,
+			Client:             client,
+			Signer:             handler,
+			Verifier:           handler,
+			MustCheckSignature: true,
 		}
 	}
 

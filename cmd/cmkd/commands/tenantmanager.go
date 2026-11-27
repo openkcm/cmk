@@ -28,6 +28,7 @@ import (
 	"github.com/openkcm/cmk/internal/repo"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	runcmd "github.com/openkcm/cmk/utils/cmd"
+	"github.com/openkcm/cmk/utils/crypto"
 	statusserver "github.com/openkcm/cmk/utils/status_server"
 )
 
@@ -203,7 +204,22 @@ func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOp
 		return orbital.TargetOperator{}, oops.In(logDomain).Wrapf(err, "Failed to create AMQP client")
 	}
 
-	return orbital.TargetOperator{Client: amqpClient}, nil
+	signer, verifier, err := crypto.NewSinatureHandler(cfg.TenantManager.SigningKey, cfg.TenantManager.TrustedKeys)
+	if err != nil {
+		return orbital.TargetOperator{}, oops.In(logDomain).Wrapf(err, "Failed to create signature handler")
+	}
+
+	handler, err := orbital.NewResponderSignatureHandler(signer, verifier)
+	if err != nil {
+		return orbital.TargetOperator{}, oops.In(logDomain).Wrapf(err, "Failed to create response signature handler")
+	}
+
+	return orbital.TargetOperator{
+		Client:             amqpClient,
+		Verifier:           handler,
+		Signer:             handler,
+		MustCheckSignature: true,
+	}, nil
 }
 
 func validateAndGetClients(cfg *config.Config) (clients.Factory, error) {
