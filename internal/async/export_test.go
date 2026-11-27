@@ -2,6 +2,7 @@ package async
 
 import (
 	"github.com/hibiken/asynq"
+	"github.com/openkcm/common-sdk/pkg/jwtsigning"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -14,3 +15,7 @@ func (a *App) GetFanOutOpts(taskType string) (bool, []asynq.Option) {
 }
 
 var BuildRedisConnOpt = buildRedisConnOpt
+
+func NewSigningClient(signer *jwtsigning.Signer) Client {
+	return (&App{signer: signer}).Client()
+}

@@ -931,7 +931,12 @@ func (km *KeyManager) enqueuePendingStateSync(ctx context.Context, key *model.Ke
 		log.Error(ctx, "Failed to serialize pending state sync task payload", err)
 		return
 	}
-	task := asynq.NewTask(config.TypePendingStateSync, payloadBytes)
+	signed, err := km.asyncClient.Sign(ctx, payloadBytes)
+	if err != nil {
+		log.Error(ctx, "Failed to sign pending state sync task payload", err)
+		return
+	}
+	task := asynq.NewTask(config.TypePendingStateSync, signed)
 	info, err := km.asyncClient.Enqueue(task)
 	if err != nil {
 		log.Error(ctx, "Failed to enqueue pending state sync task", err)

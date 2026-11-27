@@ -28,7 +28,12 @@ func FanOutTask(
 		return err
 	}
 
-	childTask := asynq.NewTask(parentTask.Type()+":child", payloadBytes, opts...)
+	signed, err := asyncClient.Sign(ctx, payloadBytes)
+	if err != nil {
+		return err
+	}
+
+	childTask := asynq.NewTask(parentTask.Type()+":child", signed, opts...)
 	_, err = asyncClient.EnqueueContext(ctx, childTask)
 	if err != nil {
 		return errs.Wrap(ErrEnqueueingTask, err)
@@ -44,7 +49,13 @@ type (
 
 // TenantFanOut extracts tenant from payload and injects it into context before executing
 func TenantFanOut(ctx context.Context, task *asynq.Task, f ProcessFunc) error {
-	payload, err := asyncUtils.ParseTaskPayload(task.Payload())
+	verified, err := asyncUtils.UnwrapAndVerify(ctx, defaultAsyncVerifier(), task.Payload())
+	if err != nil {
+		log.Error(ctx, "Failed to verify child task payload", err)
+		return err
+	}
+
+	payload, err := asyncUtils.ParseTaskPayload(verified)
 	if err != nil {
 		log.Error(ctx, "Failed to parse tenant from child task payload", err)
 		return err

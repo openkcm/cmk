@@ -8,9 +8,11 @@ import (
 	"github.com/zeebo/assert"
 
 	"github.com/openkcm/cmk/internal/async"
+	"github.com/openkcm/cmk/internal/config"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	"github.com/openkcm/cmk/internal/testutils"
 	asyncUtils "github.com/openkcm/cmk/utils/async"
+	cryptoUtils "github.com/openkcm/cmk/utils/crypto"
 )
 
 func TestFanOutCreation(t *testing.T) {
@@ -58,6 +60,30 @@ func TestTenantFanOut(t *testing.T) {
 
 	t.Run("Should reject empty tenant ID", func(t *testing.T) {
 		payload := asyncUtils.TaskPayload{TenantID: ""}
+		bytes, err := payload.ToBytes()
+		assert.NoError(t, err)
+
+		called := false
+		err = async.TenantFanOut(
+			t.Context(),
+			asynq.NewTask("test", bytes),
+			func(ctx context.Context, task *asynq.Task) error {
+				called = true
+				return nil
+			},
+		)
+		assert.Error(t, err)
+		assert.False(t, called)
+	})
+
+	t.Run("Should reject an unsigned payload when a verifier is installed", func(t *testing.T) {
+		signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
+		_, verifier, err := cryptoUtils.NewSinatureHandler(signingKey, []config.MessageKey{trustedKey})
+		assert.NoError(t, err)
+		async.SetAsyncVerifier(verifier)
+		t.Cleanup(func() { async.SetAsyncVerifier(nil) })
+
+		payload := asyncUtils.TaskPayload{TenantID: "tenant-ctx"}
 		bytes, err := payload.ToBytes()
 		assert.NoError(t, err)
 

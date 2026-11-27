@@ -40,7 +40,13 @@ func NewWorkflowProcessor(
 func (s *WorkflowProcessor) ProcessTask(ctx context.Context, task *asynq.Task) error {
 	log.Info(ctx, "Started processing workflow auto assign task")
 
-	payload, err := asyncUtils.ParseTaskPayload(task.Payload())
+	verified, err := async.VerifyTaskPayload(ctx, task.Payload())
+	if err != nil {
+		log.Error(ctx, "Failed to verify task payload", err)
+		return errs.Wrap(ErrRunningTask, err)
+	}
+
+	payload, err := asyncUtils.ParseTaskPayload(verified)
 	if err != nil {
 		log.Error(ctx, "Failed to parse task payload", err)
 		return errs.Wrap(ErrRunningTask, err)

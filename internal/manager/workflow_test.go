@@ -1686,6 +1686,44 @@ func TestWorkflowManager_CreateWorkflowTransitionNotificationTask(t *testing.T) 
 	})
 }
 
+func TestWorkflowManager_CreateAutoAssignApproversAsyncTask(t *testing.T) {
+	cfg := &config.Config{}
+	idmPlugin := testplugins.NewTestIdentityManagement()
+	wm, _, tenantID := SetupWorkflowManager(t, cfg, testplugins.WithIdentityManagement(idmPlugin))
+	ctx := testutils.CreateCtxWithTenant(tenantID)
+	ctx = cmkcontext.InjectBusinessUserData(ctx, &auth.ClientData{Identifier: "User-ID"}, nil)
+
+	wf := model.Workflow{ID: uuid.New()}
+
+	t.Run("signs and enqueues the task", func(t *testing.T) {
+		mockClient := &async.MockClient{}
+		wm.SetAsyncClient(mockClient)
+
+		err := wm.CreateAutoAssignApproversAsyncTask(ctx, wf)
+
+		assert.NoError(t, err)
+		assert.Equal(t, 1, mockClient.EnqueueCallCount)
+		assert.NotNil(t, mockClient.LastTask)
+	})
+
+	t.Run("returns the enqueue error", func(t *testing.T) {
+		mockClient := &async.MockClient{Error: assert.AnError}
+		wm.SetAsyncClient(mockClient)
+
+		err := wm.CreateAutoAssignApproversAsyncTask(ctx, wf)
+
+		assert.Error(t, err)
+	})
+
+	t.Run("skips enqueue when async client is nil", func(t *testing.T) {
+		wm.SetAsyncClient(nil)
+
+		err := wm.CreateAutoAssignApproversAsyncTask(ctx, wf)
+
+		assert.NoError(t, err)
+	})
+}
+
 func TestWorkflowManager_WorkflowCanExpire(t *testing.T) {
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{})
 	ctx := testutils.CreateCtxWithTenant(tenant)

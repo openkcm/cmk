@@ -156,3 +156,15 @@ var ExtractErrorDetailMessage = extractErrorDetailMessage
 func (km *KeyManager) UpdatePendingKeyErrorDetail(ctx context.Context, key *model.Key, code, reason, msg string) error {
 	return km.updatePendingKeyErrorDetail(ctx, key, code, reason, msg)
 }
+
+func (km *KeyManager) SetAsyncClient(client async.Client) {
+	km.asyncClient = client
+}
+
+func (km *KeyManager) EnqueuePendingStateSync(ctx context.Context, key *model.Key) {
+	km.enqueuePendingStateSync(ctx, key)
+}
+
+func (w *WorkflowManager) CreateAutoAssignApproversAsyncTask(ctx context.Context, workflow model.Workflow) error {
+	return w.createAutoAssignApproversAsyncTask(ctx, workflow)
+}

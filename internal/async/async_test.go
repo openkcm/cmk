@@ -350,6 +350,46 @@ func TestAsyncNewMetricsError(t *testing.T) {
 	assert.True(t, provider.Called.Load(), "metric creation must fail during async initialization")
 }
 
+func TestAsyncNewWithSigning(t *testing.T) {
+	signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
+	cfg := &config.Config{
+		Scheduler: config.Scheduler{
+			TaskQueue: defaultRedisConfig(testutils.CreateTLSFiles(t)),
+			AsyncSigning: config.AsyncSigning{
+				Enabled:     true,
+				SigningKey:  signingKey,
+				TrustedKeys: []config.MessageKey{trustedKey},
+			},
+		},
+	}
+
+	app, err := async.New(cfg)
+	require.NoError(t, err)
+	require.NotNil(t, app)
+
+	body := []byte(`{"tenantId":"t1"}`)
+	signed, err := app.Client().Sign(t.Context(), body)
+	require.NoError(t, err)
+	require.NotEqual(t, body, signed)
+}
+
+func TestAsyncNewSigningConfigError(t *testing.T) {
+	signingKey, _ := testutils.NewMessageSigningKeys(t)
+	cfg := &config.Config{
+		Scheduler: config.Scheduler{
+			TaskQueue: defaultRedisConfig(testutils.CreateTLSFiles(t)),
+			AsyncSigning: config.AsyncSigning{
+				Enabled:    true,
+				SigningKey: signingKey,
+			},
+		},
+	}
+
+	app, err := async.New(cfg)
+	assert.Error(t, err)
+	assert.Nil(t, app)
+}
+
 func TestGetFanOutOpts(t *testing.T) {
 	tlsFiles := testutils.CreateTLSFiles(t)
 	defaultCfg := defaultRedisConfig(tlsFiles)
