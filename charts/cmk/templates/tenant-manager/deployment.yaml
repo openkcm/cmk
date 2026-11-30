@@ -132,9 +132,11 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- if .Values.config.tenantManager.signing.enabled }}
             - name: message-signing
               mountPath: /etc/message-signing
               readOnly: true
+            {{- end }}
             # The tenant manager reads /etc/tenant-manager/config.yaml.
             - name: config
               mountPath: /etc/tenant-manager/config.yaml
@@ -156,9 +158,11 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       volumes:
+        {{- if .Values.config.tenantManager.signing.enabled }}
         - name: message-signing
           secret:
             secretName: {{ include "cmk.fullname" . }}-tenant-manager-signing
+        {{- end }}
         - name: config
           configMap:
             name: {{ include "cmk.fullname" . }}-tenant-manager-config

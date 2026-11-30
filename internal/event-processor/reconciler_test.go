@@ -63,7 +63,7 @@ func configureTestSigning(t *testing.T, cfg *config.EventProcessor) {
 		return
 	}
 	signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
-	cfg.SigningKey = signingKey
+	cfg.Signing = config.EventProcessorSigning{Enabled: true, SigningKey: signingKey}
 	for i := range cfg.Targets {
 		cfg.Targets[i].TrustedKeys = []config.MessageKey{trustedKey}
 	}

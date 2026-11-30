@@ -85,9 +85,12 @@ func CreateTestConfigFile(t *testing.T) *config.Config {
 			SecretRef: commoncfg.SecretRef{
 				Type: commoncfg.InsecureSecretType,
 			},
-			AMQP:        amqpCfg,
-			SigningKey:  signingKey,
-			TrustedKeys: []config.MessageKey{trustedKey},
+			AMQP: amqpCfg,
+			Signing: config.TenantManagerSigning{
+				Enabled:     true,
+				SigningKey:  signingKey,
+				TrustedKeys: []config.MessageKey{trustedKey},
+			},
 		},
 		Plugins: NoopPluginConfigs(),
 	}

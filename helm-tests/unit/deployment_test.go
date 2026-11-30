@@ -131,6 +131,19 @@ func TestMessageSigningSecrets(t *testing.T) {
 	}
 }
 
+func TestMessageSigningDisabled(t *testing.T) {
+	for _, tt := range []struct{ section, deployment, peer string }{
+		{"tenantManager", "cmk-tenant-manager", "cmk-event-reconciler"},
+		{"eventProcessor", "cmk-event-reconciler", "cmk-tenant-manager"},
+	} {
+		t.Run(tt.section, func(t *testing.T) {
+			output := render(t, "--set", "config."+tt.section+".signing.enabled=false")
+			checkContains(t, document(output, "Deployment", tt.deployment), nil, []string{"message-signing"})
+			checkContains(t, document(output, "Deployment", tt.peer), []string{"mountPath: /etc/message-signing"}, nil)
+		})
+	}
+}
+
 func TestDeploymentOptions(t *testing.T) {
 	tests := []struct {
 		name       string
