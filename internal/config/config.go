@@ -346,9 +346,10 @@ type HTTPServer struct {
 }
 
 type TenantManager struct {
-	SecretRef          commoncfg.SecretRef `yaml:"secretRef"`
-	AMQP               AMQP                `yaml:"amqp"`
-	TerminationTimeout time.Duration       `yaml:"terminationTimeout" default:"48h"`
+	Signing            TenantManagerSigning `yaml:"signing"`
+	SecretRef          commoncfg.SecretRef  `yaml:"secretRef"`
+	AMQP               AMQP                 `yaml:"amqp"`
+	TerminationTimeout time.Duration        `yaml:"terminationTimeout" default:"48h"`
 }
 
 // Validate checks the TenantManager configuration values
@@ -366,9 +367,10 @@ func (t *TenantManager) Validate() error {
 }
 
 type EventProcessor struct {
-	SecretRef         commoncfg.SecretRef `yaml:"secretRef"`
-	Targets           []Target            `yaml:"targets"`
-	MaxReconcileCount uint64              `yaml:"maxReconcileCount"`
+	Signing           EventProcessorSigning `yaml:"signing"`
+	SecretRef         commoncfg.SecretRef   `yaml:"secretRef"`
+	Targets           []Target              `yaml:"targets"`
+	MaxReconcileCount uint64                `yaml:"maxReconcileCount"`
 }
 
 // Validate checks the EventProcessor configuration values
@@ -390,8 +392,9 @@ func (e *EventProcessor) Validate() error {
 }
 
 type Target struct {
-	Region string `yaml:"region"`
-	AMQP   AMQP   `yaml:"amqp"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+	Region      string       `yaml:"region"`
+	AMQP        AMQP         `yaml:"amqp"`
 }
 
 func (t *Target) validate() error {
@@ -406,6 +409,23 @@ type AMQP struct {
 	URL    string `yaml:"url"`
 	Target string `yaml:"target"`
 	Source string `yaml:"source"`
+}
+
+type MessageKey struct {
+	Issuer string              `yaml:"issuer"`
+	KeyID  string              `yaml:"keyId"`
+	Key    commoncfg.SourceRef `yaml:"key"`
+}
+
+type TenantManagerSigning struct {
+	Enabled     bool         `yaml:"enabled"`
+	SigningKey  MessageKey   `yaml:"signingKey"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+}
+
+type EventProcessorSigning struct {
+	Enabled    bool       `yaml:"enabled"`
+	SigningKey MessageKey `yaml:"signingKey"`
 }
 
 func (a *AMQP) validate() error {

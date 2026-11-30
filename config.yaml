@@ -257,6 +257,9 @@ certificates:
   rotationThresholdDays: 3
 
 tenantManager:
+  # Local development Registry is unsigned; enable signing with keys in production.
+  signing:
+    enabled: false
   secretRef:
     type: insecure
   amqp:

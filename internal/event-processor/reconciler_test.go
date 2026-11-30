@@ -57,6 +57,18 @@ type TestInstance struct {
 	pluginOp      *testplugins.TestKeyManagement
 }
 
+func configureTestSigning(t *testing.T, cfg *config.EventProcessor) {
+	t.Helper()
+	if len(cfg.Targets) == 0 {
+		return
+	}
+	signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
+	cfg.Signing = config.EventProcessorSigning{Enabled: true, SigningKey: signingKey}
+	for i := range cfg.Targets {
+		cfg.Targets[i].TrustedKeys = []config.MessageKey{trustedKey}
+	}
+}
+
 func setupTestInstance(
 	t *testing.T, targetRegions []string,
 ) TestInstance {
@@ -101,6 +113,7 @@ func setupTestInstance(
 		}
 	}
 
+	configureTestSigning(t, &cfg.EventProcessor)
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
 	mappingService := mapping.NewFakeService()
@@ -135,7 +148,7 @@ func setupTestInstance(
 		svcRegistry, clientsFactory,
 		manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil),
 	)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	eventProcessor.DisableAuditLog()
 
@@ -1865,6 +1878,7 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 		Region: region,
 		AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 	}}
+	configureTestSigning(t, &cfg.EventProcessor)
 
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
@@ -2054,6 +2068,7 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 		Region: region,
 		AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 	}}
+	configureTestSigning(t, &cfg.EventProcessor)
 
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
@@ -2187,6 +2202,7 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 			Region: region,
 			AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 		}}
+		configureTestSigning(t, &cfg.EventProcessor)
 
 		logger := testutils.SetupLoggerWithBuffer()
 		systemService := systems.NewFakeService(logger)

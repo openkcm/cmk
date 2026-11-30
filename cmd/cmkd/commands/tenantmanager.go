@@ -28,6 +28,7 @@ import (
 	"github.com/openkcm/cmk/internal/repo"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	runcmd "github.com/openkcm/cmk/utils/cmd"
+	"github.com/openkcm/cmk/utils/crypto"
 	statusserver "github.com/openkcm/cmk/utils/status_server"
 )
 
@@ -189,6 +190,21 @@ func initializeLoggerAndTelemetry(ctx context.Context, cfg *config.Config) error
 }
 
 func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOperator, error) {
+	target := orbital.TargetOperator{}
+	if cfg.TenantManager.Signing.Enabled {
+		signing := cfg.TenantManager.Signing
+		signer, verifier, err := crypto.NewSinatureHandler(signing.SigningKey, signing.TrustedKeys)
+		if err != nil {
+			return target, oops.In(logDomain).Wrapf(err, "Failed to create signature handler")
+		}
+		handler, err := orbital.NewResponderSignatureHandler(signer, verifier)
+		if err != nil {
+			return target, oops.In(logDomain).Wrapf(err, "Failed to create response signature handler")
+		}
+		target.Signer = handler
+		target.Verifier = handler
+		target.MustCheckSignature = true
+	}
 	opts := amqp.WithNoAuth()
 	if cfg.TenantManager.SecretRef.Type == commoncfg.MTLSSecretType {
 		opts = operator.WithMTLS(cfg.TenantManager.SecretRef.MTLS)
@@ -203,7 +219,8 @@ func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOp
 		return orbital.TargetOperator{}, oops.In(logDomain).Wrapf(err, "Failed to create AMQP client")
 	}
 
-	return orbital.TargetOperator{Client: amqpClient}, nil
+	target.Client = amqpClient
+	return target, nil
 }
 
 func validateAndGetClients(cfg *config.Config) (clients.Factory, error) {

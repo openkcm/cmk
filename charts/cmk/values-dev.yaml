@@ -145,6 +145,9 @@ config:
       address: session-manager.session-manager.svc.cluster.local:9091
 
   tenantManager:
+    # Local peers are unsigned; production should keep signing enabled.
+    signing:
+      enabled: false
     secretRef:
       type: insecure
     amqp:
@@ -153,6 +156,8 @@ config:
       source: cmk.emea.tenants
 
   eventProcessor:
+    signing:
+      enabled: false
     secretRef:
       type: insecure
     targets:
