@@ -73,6 +73,14 @@ func TestQuery_AggregateFunctions(t *testing.T) {
 	})
 }
 
+func TestQuery_ComparisonHelpers(t *testing.T) {
+	t.Run("Gte builds GreaterThanOrEqual key", func(t *testing.T) {
+		k := repo.Gte(42)
+		assert.Equal(t, repo.GreaterThanOrEqual, k.Operation)
+		assert.Equal(t, 42, k.Value)
+	})
+}
+
 func TestConditionalSelect(t *testing.T) {
 	t.Run("Should write conditional select field", func(t *testing.T) {
 		field := repo.NewConditionalSelectField(
