@@ -3145,10 +3145,10 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 	)
 
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{}, testplugins.WithIdentityManagement(idmPlugin))
-	ctx := testutils.CreateCtxWithTenant(tenant)
-	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, initiatorUserID, []string{approverGroupID})
+	initiatorCtx := testutils.InjectBusinessUserDataIntoContext(testutils.CreateCtxWithTenant(tenant), initiatorUserID, []string{approverGroupID})
 
-	createAuditorGroup(ctx, t, r)
+	createAuditorGroup(initiatorCtx, t, r)
+	testutils.WriteTenantConfig(initiatorCtx, t, r, testutils.NewWorkflowConfig(nil))
 
 	// Create admin group registered in SCIM
 	group := testutils.NewGroup(func(g *model.Group) {
@@ -3156,19 +3156,19 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 		g.IAMIdentifier = approverGroupID
 		g.Role = constants.KeyAdminRole
 	})
-	testutils.CreateTestEntities(ctx, t, r, group)
+	testutils.CreateTestEntities(initiatorCtx, t, r, group)
 
 	// Create key config and key that reference the admin group
 	keyConfig := testutils.NewKeyConfig(func(c *model.KeyConfiguration) {
 		c.AdminGroup = *group
 		c.AdminGroupID = group.ID
 	})
-	testutils.CreateTestEntities(ctx, t, r, keyConfig)
+	testutils.CreateTestEntities(initiatorCtx, t, r, keyConfig)
 
 	key := testutils.NewKey(func(k *model.Key) {
 		k.KeyConfigurationID = keyConfig.ID
 	})
-	testutils.CreateTestEntities(ctx, t, r, key)
+	testutils.CreateTestEntities(initiatorCtx, t, r, key)
 
 	// Create workflow with initiator set explicitly
 	wf := testutils.NewWorkflow(func(w *model.Workflow) {
@@ -3179,13 +3179,27 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 		w.InitiatorID = initiatorUserID
 		w.Tasks = nil
 	})
-	err := r.Create(ctx, wf)
+	err := r.Create(initiatorCtx, wf)
 	require.NoError(t, err)
 
-	_, err = m.AutoAssignApprovers(ctx, wf.ID)
+	_, err = m.AutoAssignApprovers(initiatorCtx, wf.ID)
 	require.NoError(t, err)
 
-	tasks, _, err := m.ListWorkflowTasks(ctx, wf.ID, repo.Pagination{Top: 10, Count: true})
+	// Per the ADD, the initiator task is created lazily only when the workflow
+	// transitions to WAIT_CONFIRMATION, not at auto-assign time.
+	tasks, _, err := m.ListWorkflowTasks(initiatorCtx, wf.ID, repo.Pagination{Top: 10, Count: true})
+	require.NoError(t, err)
+	for i := range tasks {
+		assert.NotEqual(t, model.AssigneeRoleInitiator, tasks[i].AssigneeRole, "INITIATOR task must not exist in WAIT_APPROVAL")
+	}
+
+	// Approve as the approver to advance to WAIT_CONFIRMATION.
+	approverCtx := testutils.InjectBusinessUserDataIntoContext(testutils.CreateCtxWithTenant(tenant), approverUserID, []string{approverGroupID})
+	_, err = m.TransitionWorkflow(approverCtx, wf.ID, workflow.TransitionApprove)
+	require.NoError(t, err)
+
+	// Now the initiator task must exist.
+	tasks, _, err = m.ListWorkflowTasks(initiatorCtx, wf.ID, repo.Pagination{Top: 10, Count: true})
 	require.NoError(t, err)
 	var initiatorTask *model.WorkflowTask
 	for i := range tasks {
@@ -3193,7 +3207,7 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 			initiatorTask = tasks[i]
 		}
 	}
-	require.NotNil(t, initiatorTask, "INITIATOR task row must exist after auto-assign")
+	require.NotNil(t, initiatorTask, "INITIATOR task row must exist after transition to WAIT_CONFIRMATION")
 	assert.Equal(t, initiatorUserID, initiatorTask.UserID)
 	assert.Equal(t, wf.ID, initiatorTask.WorkflowID)
 	assert.False(t, initiatorTask.Approved.Valid, "INITIATOR decision should be unset initially")
@@ -3277,7 +3291,7 @@ func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
 		}
 	})
 
-	t.Run("should include both INITIATOR and APPROVER rows", func(t *testing.T) {
+	t.Run("should include only APPROVER rows in WAIT_APPROVAL", func(t *testing.T) {
 		views, _, err := m.ListWorkflowTaskViews(initiatorCtx, manager.WorkflowFilter{Top: 10})
 		require.NoError(t, err)
 
@@ -3285,7 +3299,8 @@ func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
 		for _, v := range views {
 			roles[v.AssigneeRole] = true
 		}
-		assert.True(t, roles[model.AssigneeRoleInitiator], "INITIATOR row must appear in view")
+		// Per the ADD, the INITIATOR task is not created until WAIT_CONFIRMATION.
+		assert.False(t, roles[model.AssigneeRoleInitiator], "INITIATOR row must not exist in WAIT_APPROVAL")
 		assert.True(t, roles[model.AssigneeRoleApprover], "APPROVER row must appear in view")
 	})
 
