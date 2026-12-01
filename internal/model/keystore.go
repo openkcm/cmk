@@ -9,13 +9,24 @@ import (
 	"github.com/openkcm/cmk/internal/authz"
 )
 
+type KeystoreStatus string
+
+const (
+	KeystoreStatusPending KeystoreStatus = "PENDING"
+	KeystoreStatusReady   KeystoreStatus = "READY"
+	KeystoreStatusFailed  KeystoreStatus = "FAILED"
+)
+
 // Keystore is an internal entity of pool item that should be persisted.
 type Keystore struct {
 	AutoTimeModel
 
-	ID       uuid.UUID       `gorm:"type:uuid;primaryKey"`
-	Provider string          `gorm:"type:varchar(50);not null"`
-	Config   json.RawMessage `gorm:"type:jsonb;not null;unique"`
+	ID        uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	Provider  string          `gorm:"type:varchar(50);not null"`
+	Status    KeystoreStatus  `gorm:"type:varchar(50);not null;default:READY"`
+	AccountID string          `gorm:"type:varchar(255)"`
+	Values    json.RawMessage `gorm:"type:jsonb"`
+	Config    json.RawMessage `gorm:"type:jsonb"`
 }
 
 // TableResourceType return the authz resource type
