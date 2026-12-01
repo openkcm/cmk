@@ -338,8 +338,6 @@ github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJw
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
 github.com/openkcm/api-sdk v0.23.0 h1:z87dKPX1rla2YBJWLMV7BtWWSVAxht9qMthS2U1hArU=
 github.com/openkcm/api-sdk v0.23.0/go.mod h1:UOhfPV42lG0pWwu/uJQz4mGYi8a+EoGHf+RJSc7GhLU=
-github.com/openkcm/common-sdk v1.23.1-0.20261127125912-2940d7c56e28 h1:AJCTLgI/1WYDB9HJDdSi31+HJkN/aAL5VEsuBlhef78=
-github.com/openkcm/common-sdk v1.23.1-0.20261127125912-2940d7c56e28/go.mod h1:mO6pRxsRu/WctR9XrLrKmoTReM6K2yL3nPyaq9fDPoc=
 github.com/openkcm/common-sdk v1.23.1-0.20261201112539-17fce048c932 h1:Wx8E5M6vwkBGQeDgt1E9vD9eP90wwJxfKgdmDg34MKM=
 github.com/openkcm/common-sdk v1.23.1-0.20261201112539-17fce048c932/go.mod h1:mO6pRxsRu/WctR9XrLrKmoTReM6K2yL3nPyaq9fDPoc=
 github.com/openkcm/orbital v0.7.0 h1:QIjRvynQpF7NBs2x7qZX/p7dKy7Q9JvKuLEQlr+Mvkw=
