@@ -170,6 +170,26 @@ func TestMissingSchemaScripts(t *testing.T) {
 	})
 }
 
+func assertKeystorePoolAsyncColumns(t *testing.T) func(con *multitenancy.DB) error {
+	t.Helper()
+	return func(con *multitenancy.DB) error {
+		for _, column := range []string{"status", "account_id", "values"} {
+			var exists bool
+			err := con.Raw(`
+				SELECT EXISTS (
+					SELECT 1
+					FROM information_schema.columns
+					WHERE table_name = 'keystore_pool' AND column_name = ?
+				)
+				`, column).Scan(&exists).Error
+			assert.NoError(t, err)
+			assert.True(t, exists, "column %s should exist", column)
+		}
+
+		return nil
+	}
+}
+
 //nolint:cyclop
 func TestSchemaMigrations(t *testing.T) {
 	tests := []struct {
@@ -256,6 +276,19 @@ func TestSchemaMigrations(t *testing.T) {
 			downgrade: true,
 			target:    db.SharedTarget,
 			version:   5,
+		},
+		{
+			name:            "Should up shared/00006_add_keystore_pool_async_columns.sql",
+			downgrade:       false,
+			target:          db.SharedTarget,
+			version:         6,
+			assertMigration: assertKeystorePoolAsyncColumns,
+		},
+		{
+			name:      "Should down shared/00006_add_keystore_pool_async_columns.sql",
+			downgrade: true,
+			target:    db.SharedTarget,
+			version:   6,
 		},
 
 		{
