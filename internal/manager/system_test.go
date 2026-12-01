@@ -1431,7 +1431,11 @@ func TestRefreshSystems(t *testing.T) {
 		},
 	)
 	assert.NoError(t, err)
-	assert.NoError(t, clientsFactory.Close())
+	t.Cleanup(
+		func() {
+			assert.NoError(t, clientsFactory.Close())
+		},
+	)
 
 	m, db, tenant := SetupSystemManager(t, clientsFactory)
 	ctx := testutils.CreateCtxWithTenant(tenant)
