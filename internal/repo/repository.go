@@ -151,6 +151,8 @@ func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Ke
 		NewSelectField(model.Key{}.TableName(), QueryFunction{Function: AllFunc}),
 		NewSelectField("replica_keys.id", QueryFunction{}).SetAlias("replica_id"),
 		NewSelectField("replica_keys.native_id", QueryFunction{}).SetAlias("replica_native_id"),
+		NewSelectField("replica_keys.region", QueryFunction{}).SetAlias("replica_region"),
+		NewSelectField("replica_keys.status", QueryFunction{}).SetAlias("replica_status"),
 	).Where(NewCompositeKeyGroup(NewCompositeKey().Where("keys.id", keyID)))
 	if err := r.List(ctx, &model.Key{}, &rows, *query); err != nil {
 		return nil, errs.Wrap(ErrGetResource, err)
@@ -164,10 +166,34 @@ func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Ke
 		if row.Replica != nil && row.Replica.ID != uuid.Nil {
 			key.ReplicaKeys = append(key.ReplicaKeys, model.ReplicaKey{
 				ID: row.Replica.ID, KeyID: key.ID, NativeID: row.Replica.NativeID,
+				Region: row.Replica.Region, Status: row.Replica.Status,
 			})
 		}
 	}
 	return &key, nil
+}
+
+// SaveReplicaKeys batch-creates replica key rows within the caller's transaction context.
+func SaveReplicaKeys(ctx context.Context, r Repo, replicas []model.ReplicaKey) error {
+	for i := range replicas {
+		if err := r.Create(ctx, &replicas[i]); err != nil {
+			return errs.Wrap(ErrCreateResource, err)
+		}
+	}
+	return nil
+}
+
+// UpdateReplicaKeyStatuses patches the status column for each replica by its primary key.
+func UpdateReplicaKeyStatuses(ctx context.Context, r Repo, replicas []model.ReplicaKey) error {
+	for i := range replicas {
+		_, err := r.Patch(ctx, &replicas[i],
+			*NewQuery().Where(NewCompositeKeyGroup(NewCompositeKey().Where(IDField, replicas[i].ID))),
+		)
+		if err != nil {
+			return errs.Wrap(ErrUpdateResource, err)
+		}
+	}
+	return nil
 }
 
 func GetSystemByIDWithProperties(ctx context.Context, r Repo, systemID uuid.UUID, query *Query) (*model.System, error) {

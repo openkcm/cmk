@@ -127,6 +127,15 @@ func (v1 *V1) GetKey(ctx context.Context, req *keymanagement.GetKeyRequest) (*ke
 		}
 	}
 
+	replicaKeys := make([]keymanagement.ReplicaKey, 0, len(grpcResp.GetReplicaKeys()))
+	for _, r := range grpcResp.GetReplicaKeys() {
+		replicaKeys = append(replicaKeys, keymanagement.ReplicaKey{
+			ID:     r.GetId(),
+			Region: r.GetRegion(),
+			Status: r.GetStatus(),
+		})
+	}
+
 	return &keymanagement.GetKeyResponse{
 		KeyID:              grpcResp.GetKeyId(),
 		KeyAlgorithm:       keymanagement.KeyAlgorithm(grpcResp.GetAlgorithm()),
@@ -134,6 +143,7 @@ func (v1 *V1) GetKey(ctx context.Context, req *keymanagement.GetKeyRequest) (*ke
 		Usage:              grpcResp.GetUsage(),
 		LatestKeyVersionId: grpcResp.GetLatestKeyVersionId(),
 		RotationTime:       rotationTime,
+		ReplicaKeys:        replicaKeys,
 	}, nil
 }
 
@@ -150,10 +160,11 @@ func (v1 *V1) CreateKey(
 		Config: &grpccommonv1.KeystoreInstanceConfig{
 			Values: value,
 		},
-		Algorithm: grpckeymanagerv1.KeyAlgorithm(req.KeyAlgorithm),
-		Id:        req.ID,
-		Region:    req.Region,
-		KeyType:   grpckeymanagerv1.KeyType(req.KeyType),
+		Algorithm:      grpckeymanagerv1.KeyAlgorithm(req.KeyAlgorithm),
+		Id:             req.ID,
+		Region:         req.Region,
+		KeyType:        grpckeymanagerv1.KeyType(req.KeyType),
+		ReplicaRegions: req.ReplicaRegions,
 	}
 	if err := protovalidate.Validate(in); err != nil {
 		return nil, fmt.Errorf(errFailedValidationMsg, err)
@@ -164,9 +175,19 @@ func (v1 *V1) CreateKey(
 		return nil, convertGRPCError(err)
 	}
 
+	replicaKeys := make([]keymanagement.ReplicaKey, 0, len(grpcResp.GetReplicaKeys()))
+	for _, r := range grpcResp.GetReplicaKeys() {
+		replicaKeys = append(replicaKeys, keymanagement.ReplicaKey{
+			ID:     r.GetId(),
+			Region: r.GetRegion(),
+			Status: r.GetStatus(),
+		})
+	}
+
 	return &keymanagement.CreateKeyResponse{
-		KeyID:  grpcResp.GetKeyId(),
-		Status: grpcResp.GetStatus(),
+		KeyID:       grpcResp.GetKeyId(),
+		Status:      grpcResp.GetStatus(),
+		ReplicaKeys: replicaKeys,
 	}, nil
 }
 
