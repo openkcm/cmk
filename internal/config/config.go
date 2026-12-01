@@ -497,6 +497,7 @@ type Region struct {
 type KeystorePool struct {
 	Size             int           `yaml:"size" default:"5"`
 	Interval         time.Duration `yaml:"interval" default:"1h"`
+	FinalizeTimeout  time.Duration `yaml:"finalizeTimeout" default:"48h"`
 	SupportedRegions []Region      `yaml:"supportedRegions" json:"supportedRegions"`
 	DefaultRegion    string        `yaml:"defaultRegion" json:"defaultRegion"`
 }
