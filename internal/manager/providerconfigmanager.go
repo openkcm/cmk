@@ -38,6 +38,7 @@ var (
 	ErrGetDefaultKeystoreCertificate = errors.New("failed to get default keystore certificate")
 	ErrAddConfigToPool               = errors.New("failed to add keystore configuration to pool")
 	ErrCountKeystorePool             = errors.New("failed to get keystore pool size")
+	ErrListPendingKeystores          = errors.New("failed to list pending keystores")
 	ErrGrantTrustFailed              = errors.New("failed to grant trust to certificate")
 	ErrRenewKeystore                 = errors.New("failed to renew keystore")
 )
@@ -201,13 +202,7 @@ func (pmc *ProviderConfigManager) FillKeystorePool(ctx context.Context, size int
 	)
 
 	for i := count; i < size; i++ {
-		provider, config, err := pmc.CreateKeystore(ctx)
-		if err != nil {
-			return err
-		}
-
-		err = pmc.AddKeystoreToPool(ctx, provider, config)
-		if err != nil {
+		if err := pmc.createPooledKeystore(ctx); err != nil {
 			return err
 		}
 	}
@@ -219,32 +214,46 @@ func (pmc *ProviderConfigManager) FillKeystorePool(ctx context.Context, size int
 	return nil
 }
 
-func (pmc *ProviderConfigManager) CreateKeystore(ctx context.Context) (string, map[string]any, error) {
+func (pmc *ProviderConfigManager) CreateKeystore(
+	ctx context.Context,
+) (string, *keystoremanagement.CreateKeystoreRequest, *keystoremanagement.CreateKeystoreResponse, error) {
 	provider, err := pmc.GetDefaultKeystoreFromCatalog()
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
-	keystoreManagements, err := pmc.svcRegistry.KeystoreManagements()
+	client, err := pmc.keystoreClient(provider)
 	if err != nil {
-		return "", nil, errs.Wrapf(ErrPluginNotFound, provider)
+		return "", nil, nil, err
 	}
 
-	client, ok := keystoreManagements[provider]
-	if !ok {
-		return "", nil, errs.Wrapf(ErrPluginNotFound, provider)
-	}
-
-	resp, err := client.CreateKeystore(ctx, &keystoremanagement.CreateKeystoreRequest{})
+	req := &keystoremanagement.CreateKeystoreRequest{}
+	resp, err := client.CreateKeystore(ctx, req)
 	if err != nil {
-		return "", nil, errs.Wrapf(ErrCreateKeystore, fmt.Sprintf("provider: %s, error: %v", provider, err))
+		return "", nil, nil, errs.Wrapf(ErrCreateKeystore, fmt.Sprintf("provider: %s, error: %v", provider, err))
 	}
 
-	return provider, resp.ToKeystoreConfig().Values, nil
+	return provider, req, resp, nil
 }
 
-// RenewKeystoreLease renews the account lease and re-confirms security attributes for the tenant's default keystore.
-// A tenant with no default keystore is a no-op.
+func (pmc *ProviderConfigManager) FinalizeKeystorePool(ctx context.Context, timeout time.Duration) error {
+	pending, err := pmc.keystorePool.ListPending(ctx)
+	if err != nil {
+		return errs.Wrap(ErrListPendingKeystores, err)
+	}
+
+	for i := range pending {
+		if err := pmc.finalizePooledKeystore(ctx, &pending[i], timeout); err != nil {
+			log.Error(ctx, "failed to finalize pending keystore", err,
+				slog.String("keystoreID", pending[i].ID.String()))
+		}
+	}
+
+	return nil
+}
+
+// RenewKeystoreLease renews the account lease and re-confirms security attributes
+// for the tenant's default keystore. A tenant with no default keystore is a no-op.
 func (pmc *ProviderConfigManager) RenewKeystoreLease(ctx context.Context) error {
 	ksConfig, found, err := pmc.tenantConfigs.GetStoredDefaultKeystoreConfig(ctx)
 	if err != nil {
@@ -258,13 +267,10 @@ func (pmc *ProviderConfigManager) RenewKeystoreLease(ctx context.Context) error 
 	if err != nil {
 		return err
 	}
-	keystoreManagements, err := pmc.svcRegistry.KeystoreManagements()
+
+	client, err := pmc.keystoreClient(provider)
 	if err != nil {
-		return errs.Wrapf(ErrPluginNotFound, provider)
-	}
-	client, ok := keystoreManagements[provider]
-	if !ok {
-		return errs.Wrapf(ErrPluginNotFound, provider)
+		return err
 	}
 
 	_, err = client.RenewKeystore(ctx, &keystoremanagement.RenewKeystoreRequest{
@@ -273,28 +279,6 @@ func (pmc *ProviderConfigManager) RenewKeystoreLease(ctx context.Context) error 
 	if err != nil {
 		return errs.Wrapf(ErrRenewKeystore, fmt.Sprintf("provider: %s, error: %v", provider, err))
 	}
-	return nil
-}
-
-func (pmc *ProviderConfigManager) AddKeystoreToPool(
-	ctx context.Context,
-	provider string,
-	config map[string]any,
-) error {
-	ksConfig, err := json.Marshal(config)
-	if err != nil {
-		return errs.Wrap(ErrMarshalConfig, err)
-	}
-
-	_, err = pmc.keystorePool.Add(ctx, &model.Keystore{
-		ID:       uuid.New(),
-		Provider: provider,
-		Config:   ksConfig,
-	})
-	if err != nil {
-		return errs.Wrap(ErrAddConfigToPool, err)
-	}
-
 	return nil
 }
 
@@ -326,6 +310,124 @@ func (pmc *ProviderConfigManager) GetDefaultKeystoreFromCatalog() (string, error
 	}
 
 	return providers[0], nil
+}
+
+func (pmc *ProviderConfigManager) createPooledKeystore(ctx context.Context) error {
+	provider, req, resp, err := pmc.CreateKeystore(ctx)
+	if err != nil {
+		return err
+	}
+
+	ks := &model.Keystore{
+		ID:       uuid.New(),
+		Provider: provider,
+	}
+
+	switch resp.Status {
+	case keystoremanagement.KeystoreStatusPending:
+		ks.Status = model.KeystoreStatusPending
+		ks.AccountID = resp.AccountID
+		if len(req.Values) > 0 {
+			values, err := json.Marshal(req.Values)
+			if err != nil {
+				return errs.Wrap(ErrMarshalConfig, err)
+			}
+			ks.Values = values
+		}
+	case keystoremanagement.KeystoreStatusFailed:
+		return errs.Wrapf(ErrCreateKeystore, fmt.Sprintf("provider: %s, plugin returned FAILED", provider))
+	default:
+		config, err := json.Marshal(resp.ToKeystoreConfig().Values)
+		if err != nil {
+			return errs.Wrap(ErrMarshalConfig, err)
+		}
+		ks.Status = model.KeystoreStatusReady
+		ks.Config = config
+	}
+
+	if _, err := pmc.keystorePool.Add(ctx, ks); err != nil {
+		return errs.Wrap(ErrAddConfigToPool, err)
+	}
+
+	return nil
+}
+
+func (pmc *ProviderConfigManager) keystoreClient(
+	provider string,
+) (keystoremanagement.KeystoreManagement, error) {
+	keystoreManagements, err := pmc.svcRegistry.KeystoreManagements()
+	if err != nil {
+		return nil, errs.Wrapf(ErrPluginNotFound, provider)
+	}
+	client, ok := keystoreManagements[provider]
+	if !ok {
+		return nil, errs.Wrapf(ErrPluginNotFound, provider)
+	}
+
+	return client, nil
+}
+
+func (pmc *ProviderConfigManager) finalizePooledKeystore(
+	ctx context.Context,
+	ks *model.Keystore,
+	timeout time.Duration,
+) error {
+	client, err := pmc.keystoreClient(ks.Provider)
+	if err != nil {
+		return err
+	}
+
+	statusResp, err := client.GetKeystoreStatus(ctx, &keystoremanagement.GetKeystoreStatusRequest{
+		AccountID: ks.AccountID,
+	})
+	if err != nil {
+		return err
+	}
+
+	switch statusResp.Status {
+	case keystoremanagement.KeystoreStatusActive:
+		return pmc.finalizeSetup(ctx, client, ks)
+	case keystoremanagement.KeystoreStatusFailed:
+		return pmc.keystorePool.MarkFailed(ctx, ks.ID)
+	default:
+		if timeout > 0 && time.Since(ks.CreatedAt) > timeout {
+			log.Warn(ctx, "pending keystore timed out before activation",
+				slog.String("keystoreID", ks.ID.String()))
+			return pmc.keystorePool.MarkFailed(ctx, ks.ID)
+		}
+		return nil
+	}
+}
+
+func (pmc *ProviderConfigManager) finalizeSetup(
+	ctx context.Context,
+	client keystoremanagement.KeystoreManagement,
+	ks *model.Keystore,
+) error {
+	var values map[string]any
+	if len(ks.Values) > 0 {
+		if err := json.Unmarshal(ks.Values, &values); err != nil {
+			return errs.Wrap(ErrMarshalConfig, err)
+		}
+	}
+
+	resp, err := client.FinalizeKeystoreSetup(ctx, &keystoremanagement.FinalizeKeystoreSetupRequest{
+		AccountID: ks.AccountID,
+		Values:    values,
+	})
+	if err != nil {
+		return err
+	}
+	if resp.Status == keystoremanagement.KeystoreStatusFailed {
+		return pmc.keystorePool.MarkFailed(ctx, ks.ID)
+	}
+
+	config, err := json.Marshal(resp.ToKeystoreConfig().Values)
+	if err != nil {
+		return errs.Wrap(ErrMarshalConfig, err)
+	}
+
+	return pmc.keystorePool.MarkReady(ctx, ks.ID, config)
 }
 
 func (pmc *ProviderConfigManager) getKeystoreConfig(
