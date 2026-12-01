@@ -22,7 +22,7 @@ require (
 	github.com/oapi-codegen/runtime v1.8.0
 	github.com/open-feature/go-sdk v1.20.0
 	github.com/openkcm/api-sdk v0.23.0
-	github.com/openkcm/common-sdk v1.23.1-0.20261127125912-2940d7c56e28
+	github.com/openkcm/common-sdk v1.23.1-0.20261201112539-17fce048c932
 	github.com/openkcm/orbital v0.7.0
 	github.com/openkcm/plugin-sdk v0.19.1
 	github.com/pkg/errors v0.9.1
