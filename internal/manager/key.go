@@ -101,6 +101,14 @@ func IsBYOKDeletable(key *model.Key) bool {
 		slices.Contains(byokDeletableStates, key.State)
 }
 
+func mapProviderKeyState(keyType cmkapi.KeyType, providerState string) cmkapi.KeyState {
+	state := cmkapi.KeyState(providerState)
+	if keyType == cmkapi.KeyTypeBYOK && (!state.Valid() || state == cmkapi.KeyStateUNKNOWN) {
+		return cmkapi.KeyStateERROR
+	}
+	return state
+}
+
 type KeyManager struct {
 	ProviderConfigManager
 
@@ -752,7 +760,7 @@ func (km *KeyManager) syncPendingCreationKey(ctx context.Context, key *model.Key
 
 	km.sendCreateAuditLog(ctx, key)
 
-	log.Debug(ctx, "PENDING_CREATION key transitioned to PENDING_IMPORT",
+	log.Debug(ctx, "PENDING_CREATION key transitioned",
 		slog.String("newState", string(key.State)))
 
 	km.metrics.RecordTransition(ctx, string(key.KeyType), "PENDING_CREATION", string(key.State), "provision_success")
@@ -1156,7 +1164,7 @@ func (km *KeyManager) createManagedProviderKey(
 	}
 
 	key.NativeID = &keyResp.KeyID
-	key.State = cmkapi.KeyState(keyResp.Status)
+	key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
 
 	return nil
 }
@@ -1180,7 +1188,7 @@ func (km *KeyManager) recoverExistingProviderKey(
 	}
 
 	key.NativeID = &keyResp.KeyID
-	key.State = cmkapi.KeyState(keyResp.Status)
+	key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
 
 	return nil
 }
@@ -1595,7 +1603,7 @@ func (km *KeyManager) importProviderKeyMaterial(
 		return nil, errs.Wrap(ErrGetProviderKey, err)
 	}
 
-	key.State = cmkapi.KeyState(keyResp.Status)
+	key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
 
 	return key, nil
 }
@@ -1674,7 +1682,7 @@ func (km *KeyManager) syncKeyStateFromProvider(ctx context.Context, key *model.K
 		log.Error(ctx, "Failed to sync key state with provider", err, slog.String("keyID", key.ID.String()))
 		key.State = km.getKeyStateOnSyncError(ctx, key, err)
 	} else if keyResp != nil {
-		key.State = cmkapi.KeyState(keyResp.Status)
+		key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
 
 		if key.KeyType == cmkapi.KeyTypeHYOK {
 			if err := km.syncKeyVersions(ctx, provider, key); err != nil {
@@ -1921,11 +1929,7 @@ func (km *KeyManager) getKeyStateOnSyncError(ctx context.Context, key *model.Key
 		newState = key.State // Keep old state for now, as we cannot decide yet
 	}
 
-	if key.KeyType == cmkapi.KeyTypeBYOK && newState == cmkapi.KeyStateUNKNOWN {
-		return cmkapi.KeyStateERROR
-	}
-
-	return newState
+	return mapProviderKeyState(key.KeyType, string(newState))
 }
 
 func (km *KeyManager) sendCreateAuditLog(ctx context.Context, key *model.Key) {
