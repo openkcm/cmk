@@ -2686,6 +2686,38 @@ func TestSyncPendingCreationKey(t *testing.T) {
 		assert.Equal(t, keyProvider.KeyID, *dbKey.NativeID,
 			"NativeID should match the pre-existing key in the provider")
 	})
+
+	t.Run("maps keystore UNKNOWN to ERROR for BYOK", func(t *testing.T) {
+		provider := testplugins.NewTestKeyManagement(false, true)
+		providerKey, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{
+			KeyType: keymanagement.BYOK,
+		})
+		require.NoError(t, err)
+		provider.KeyStore[providerKey.KeyID].Status = "UNKNOWN"
+		plugin := &alreadyExistsKeyManagement{TestKeyManagement: provider, nativeID: providerKey.KeyID}
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		key := testutils.NewKey(func(key *model.Key) {
+			key.KeyConfigurationID = keyConfig.ID
+			key.KeyType = cmkapi.KeyTypeBYOK
+			key.State = cmkapi.KeyStatePENDINGCREATION
+			key.NativeID = nil
+		})
+		testutils.CreateTestEntities(ctx, t, r, key)
+		seedDefaultKeystore(t, r, ctx)
+
+		response, err := plugin.GetKey(ctx, &keymanagement.GetKeyRequest{})
+		require.NoError(t, err)
+		require.Equal(t, "UNKNOWN", response.Status)
+		require.NoError(t, km.SyncPendingCreationKey(ctx, key.ID))
+
+		stored := &model.Key{ID: key.ID}
+		found, err := r.First(ctx, stored, *repo.NewQuery())
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStateERROR, stored.State)
+		require.NotNil(t, stored.NativeID)
+		assert.Equal(t, providerKey.KeyID, *stored.NativeID)
+	})
 }
 
 // alreadyExistsKeyManagement wraps TestKeyManagement so CreateKey always returns
