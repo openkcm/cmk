@@ -86,26 +86,22 @@ func (m Workflow) Description(
 	ctx context.Context,
 	idm identitymanagement.IdentityManagement,
 ) (string, error) {
-	// Build workflow description based on artifact type first, then action type
-	var description string
-	var err error
-
-	switch m.ArtifactType {
-	case WorkflowArtifactTypeSystem:
-		description, err = m.buildSystemDescription(ctx, idm)
-		if err != nil {
-			return "", err
-		}
-	default:
-		description, err = m.buildDefaultDescription(ctx, idm)
-		if err != nil {
-			return "", err
-		}
+	initiatorName, err := m.GetInitiatorName(ctx, idm)
+	if err != nil {
+		return "", err
 	}
+	return m.DescriptionWith(initiatorName), nil
+}
 
-	description += "."
-
-	return description, nil
+// DescriptionWith returns the request description; pass raw InitiatorID when IDM is unavailable.
+func (m Workflow) DescriptionWith(initiatorName string) string {
+	var description string
+	if m.ArtifactType == WorkflowArtifactTypeSystem {
+		description = m.buildSystemDescription(initiatorName)
+	} else {
+		description = m.buildDefaultDescription(initiatorName)
+	}
+	return description + "."
 }
 
 // GetArtifactName returns the artifact name or a default value if nil
@@ -132,24 +128,29 @@ func (w *Workflow) GetInitiatorName(
 	return name, nil
 }
 
+func (t WorkflowActionType) DisplayName() string {
+	if name, ok := actionTypeDisplayNames[t]; ok {
+		return name
+	}
+	return string(t)
+}
+
+func (t WorkflowArtifactType) DisplayName() string {
+	if name, ok := artifactTypeDisplayNames[t]; ok {
+		return name
+	}
+	return string(t)
+}
+
 // buildSystemDescription generates a description for SYSTEM artifact workflows
-func (m Workflow) buildSystemDescription(
-	ctx context.Context,
-	idm identitymanagement.IdentityManagement,
-) (string, error) {
-	var description string
+func (m Workflow) buildSystemDescription(initiatorName string) string {
 	artifactName := m.GetArtifactName()
 
-	initiatorName, err := m.GetInitiatorName(ctx, idm)
-	if err != nil {
-		return "", err
-	}
-
-	description = fmt.Sprintf(
+	description := fmt.Sprintf(
 		"%s requested approval to %s %s",
 		initiatorName,
-		m.ActionType,
-		m.ArtifactType,
+		m.ActionType.DisplayName(),
+		m.ArtifactType.DisplayName(),
 	)
 
 	if artifactName != "" {
@@ -164,7 +165,7 @@ func (m Workflow) buildSystemDescription(
 		}
 	}
 
-	return description, nil
+	return description
 }
 
 // getParametersResourceType returns the parameters resource type or empty string if nil
@@ -184,22 +185,14 @@ func (m Workflow) getParametersResourceName() string {
 }
 
 // buildDefaultDescription generates a default description for workflows
-func (m Workflow) buildDefaultDescription(
-	ctx context.Context,
-	idm identitymanagement.IdentityManagement,
-) (string, error) {
+func (m Workflow) buildDefaultDescription(initiatorName string) string {
 	artifactName := m.GetArtifactName()
-
-	initiatorName, err := m.GetInitiatorName(ctx, idm)
-	if err != nil {
-		return "", err
-	}
 
 	description := fmt.Sprintf(
 		"%s requested approval to %s %s",
 		initiatorName,
-		m.ActionType,
-		m.ArtifactType,
+		m.ActionType.DisplayName(),
+		m.ArtifactType.DisplayName(),
 	)
 
 	if artifactName != "" {
@@ -210,7 +203,7 @@ func (m Workflow) buildDefaultDescription(
 		description += " with parameters: " + m.Parameters
 	}
 
-	return description, nil
+	return description
 }
 
 type AssigneeRole string
@@ -219,6 +212,19 @@ const (
 	AssigneeRoleApprover  AssigneeRole = "APPROVER"
 	AssigneeRoleInitiator AssigneeRole = "INITIATOR"
 )
+
+var assigneeRoleDisplayNames = map[AssigneeRole]string{
+	AssigneeRoleApprover:  "Approve",
+	AssigneeRoleInitiator: "Confirm",
+}
+
+// DisplayName returns the human-readable action label for the role (e.g. "Approve", "Confirm").
+func (r AssigneeRole) DisplayName() string {
+	if name, ok := assigneeRoleDisplayNames[r]; ok {
+		return name
+	}
+	return string(r)
+}
 
 //nolint:recvcheck
 type WorkflowTask struct {
@@ -287,6 +293,7 @@ type WorkflowTaskView struct {
 	ActionType    WorkflowActionType   `gorm:"type:varchar(50)"`
 	InitiatorID   string               `gorm:"type:varchar(255)"`
 	ExpiryDate    *time.Time
+	UpdatedAt     time.Time
 }
 
 func (WorkflowTaskView) TableName() string   { return constants.WorkflowTaskViewTable }
@@ -342,6 +349,23 @@ const (
 	WorkflowParametersResourceTypeKey              WorkflowParametersResourceType = "KEY"
 	WorkflowParametersResourceTypeKeyConfiguration WorkflowParametersResourceType = "KEY_CONFIGURATION"
 )
+
+// actionTypeDisplayNames maps internal action type values to human-readable labels used in notifications.
+var actionTypeDisplayNames = map[WorkflowActionType]string{
+	WorkflowActionTypeLink:          "Connect",
+	WorkflowActionTypeUnlink:        "Disconnect",
+	WorkflowActionTypeSwitch:        "Switch",
+	WorkflowActionTypeDelete:        "Delete",
+	WorkflowActionTypeUpdateState:   "Update State",
+	WorkflowActionTypeUpdatePrimary: "Update Primary",
+}
+
+// artifactTypeDisplayNames maps internal artifact type values to human-readable labels used in notifications.
+var artifactTypeDisplayNames = map[WorkflowArtifactType]string{
+	WorkflowArtifactTypeSystem:           "System",
+	WorkflowArtifactTypeKey:              "Key",
+	WorkflowArtifactTypeKeyConfiguration: "Key Configuration",
+}
 
 var WorkflowNonTerminalStates = []WorkflowState{
 	WorkflowStateInitial, WorkflowStateWaitApproval, WorkflowStateWaitConfirmation, WorkflowStateExecuting,

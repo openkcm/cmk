@@ -85,7 +85,7 @@ func runEventReconciler(ctx context.Context, cfg *config.Config) error {
 
 	authzRepo := authz_repo.NewAuthzRepo(repo, authzRepoLoader)
 
-	clientsFactory, err := clients.NewFactory(cfg.Services)
+	clientsFactory, err := clients.NewFactory(cfg)
 	if err != nil {
 		log.Error(ctx, "error connecting to registry service gRPC server", err)
 	}
@@ -106,7 +106,8 @@ func runEventReconciler(ctx context.Context, cfg *config.Config) error {
 		return oops.In("event-reconciler").Wrap(err)
 	}
 
-	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, nil, cmkflags.NewClient())
+	ff := manager.NewFeatureFlags(cfg, svcRegistry, cmkflags.NewClient())
+	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, nil, ff, nil)
 
 	reconciler, err := eventprocessor.NewCryptoReconciler(
 		ctx, cfg, authzRepo, svcRegistry, clientsFactory, tenantConfigManager,

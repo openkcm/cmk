@@ -82,7 +82,7 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 	eventFactory, err := eventprocessor.NewEventFactory(ctx, cfg, r)
 	assert.NoError(t, err)
 
-	cmkAuditor := auditor.New(ctx, cfg)
+	cmkAuditor := &auditor.Auditor{}
 
 	cm := manager.NewCertificateManager(ctx, r, svcRegistry, cfg)
 	um := testutils.NewUserManager()
@@ -97,12 +97,14 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 		},
 	)
 
-	clientsFactory, err := clients.NewFactory(config.Services{
-		Registry: &commoncfg.GRPCClient{
-			Enabled: true,
-			Address: grpcClient.Target(),
-			SecretRef: &commoncfg.SecretRef{
-				Type: commoncfg.InsecureSecretType,
+	clientsFactory, err := clients.NewFactory(&config.Config{
+		Services: config.Services{
+			Registry: &commoncfg.GRPCClient{
+				Enabled: true,
+				Address: grpcClient.Target(),
+				SecretRef: &commoncfg.SecretRef{
+					Type: commoncfg.InsecureSecretType,
+				},
 			},
 		},
 	})
@@ -118,17 +120,19 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 		cfg,
 		kcm,
 		um,
+		nil,
 	)
 
 	km := manager.NewKeyManager(
 		r,
 		svcRegistry,
-		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil),
+		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil),
 		kcm,
 		um,
 		cm,
 		eventFactory,
 		cmkAuditor,
+		nil,
 		nil,
 		nil,
 	)

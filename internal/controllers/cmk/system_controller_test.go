@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -444,10 +445,12 @@ func TestGetSystems_Search(t *testing.T) {
 		Config: config.Config{
 			ContextModels: config.ContextModels{
 				System: config.System{
-					// Property whose DisplayName is "Name" is used as the
-					// searchable external name (see getSystemExternalName).
+					Identifier: config.SystemProperty{Searchable: true, Internal: true},
+					Region:     config.SystemProperty{Searchable: true, Internal: true},
 					OptionalProperties: map[string]config.SystemProperty{
-						"externalName": {DisplayName: "Name"},
+						"externalName": {DisplayName: "Name", Searchable: true},
+						"description":  {DisplayName: "Description", Searchable: true},
+						"hidden":       {DisplayName: "Hidden"},
 					},
 				},
 			},
@@ -462,9 +465,18 @@ func TestGetSystems_Search(t *testing.T) {
 		testutils.WithAuthBusinessUserDataKC(authClient))
 
 	systemA := testutils.NewSystem(func(s *model.System) {
-		s.Properties = map[string]string{"externalName": "alpha-system"}
+		// Deterministic regions keep substring searches from matching random UUIDs.
+		s.Region = "alpha-region"
+		s.Type = "unsearchable-type"
+		s.Properties = map[string]string{
+			"externalName": "alpha-system",
+			"description":  "alpha-details",
+			"hidden":       "private-marker",
+		}
 	})
 	systemB := testutils.NewSystem(func(s *model.System) {
+		s.Region = "beta-region"
+		s.Type = "unsearchable-type"
 		s.Properties = map[string]string{"externalName": "beta-system"}
 	})
 
@@ -486,22 +498,38 @@ func TestGetSystems_Search(t *testing.T) {
 		expectedSystems []string
 	}{
 		{
-			name:            "Should search by identifier",
+			name:            "Should search by searchable identifier",
 			search:          strings.Split(systemA.Identifier, "-")[0],
 			expectedCount:   1,
 			expectedSystems: []string{systemA.Identifier},
 		},
 		{
-			name:            "Should search by external name",
+			name:            "Should search by searchable optional property",
 			search:          "alpha-system",
 			expectedCount:   1,
 			expectedSystems: []string{systemA.Identifier},
 		},
 		{
-			name:            "Should search by region",
-			search:          systemB.Region[1:3],
+			name:            "Should not duplicate a system matching multiple properties",
+			search:          "alpha",
 			expectedCount:   1,
-			expectedSystems: []string{systemB.Identifier},
+			expectedSystems: []string{systemA.Identifier},
+		},
+		{
+			name:            "Should AND terms across different properties",
+			search:          "alpha-system and alpha-details",
+			expectedCount:   1,
+			expectedSystems: []string{systemA.Identifier},
+		},
+		{
+			name:            "Should OR terms across different properties",
+			search:          "alpha-details or beta-system",
+			expectedCount:   2,
+			expectedSystems: []string{systemA.Identifier, systemB.Identifier},
+		},
+		{
+			name:   "Should not search disabled properties",
+			search: "private-marker or unsearchable-type",
 		},
 	}
 
@@ -509,7 +537,7 @@ func TestGetSystems_Search(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
 				Method:   http.MethodGet,
-				Endpoint: "/systems?$count=true&$search=" + tt.search,
+				Endpoint: "/systems?$count=true&$search=" + url.QueryEscape(tt.search),
 				Tenant:   tenant,
 				Headers:  headers,
 			})
@@ -526,6 +554,114 @@ func TestGetSystems_Search(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, tt.expectedSystems, identifiers)
+		})
+	}
+}
+
+func TestGetSystems_OrderBy(t *testing.T) {
+	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{
+		Config: config.Config{
+			ContextModels: config.ContextModels{
+				System: config.System{
+					OptionalProperties: map[string]config.SystemProperty{
+						"externalName": {DisplayName: "Name"},
+					},
+				},
+			},
+		},
+	})
+	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
+	r := sql.NewRepository(db)
+
+	authClient := testutils.NewAuthClient(ctx, t, r, testutils.WithKeyAdminRole())
+
+	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {},
+		testutils.WithAuthBusinessUserDataKC(authClient))
+
+	systemA := testutils.NewSystem(func(s *model.System) {
+		s.Identifier = "system-alpha"
+		s.Properties = map[string]string{"externalName": "zeta"}
+	})
+	systemB := testutils.NewSystem(func(s *model.System) {
+		s.Identifier = "system-bravo"
+		s.Properties = map[string]string{"externalName": "alpha"}
+	})
+
+	testutils.CreateTestEntities(ctx, t, r, keyConfig, systemA, systemB)
+
+	clientData := &auth.ClientData{
+		Identifier: authClient.Identifier,
+		Groups:     []string{authClient.Group.IAMIdentifier},
+	}
+
+	privateKey, ok := keyStorage.GetPrivateKey(0)
+	assert.True(t, ok, "test key should exist")
+	headers := testutils.NewSignedBusinessUserDataHeaders(t, clientData, privateKey, 0)
+
+	tests := []struct {
+		name           string
+		orderby        string
+		expectedStatus int
+		expectedOrder  []string
+	}{
+		{
+			name:           "identifier descending",
+			orderby:        "identifier desc",
+			expectedStatus: http.StatusOK,
+			expectedOrder:  []string{"system-bravo", "system-alpha"},
+		},
+		{
+			name:           "by valid property ascending",
+			orderby:        "properties.name asc",
+			expectedStatus: http.StatusOK,
+			expectedOrder:  []string{"system-bravo", "system-alpha"},
+		},
+		{
+			name:           "duplicate property clause is deduplicated",
+			orderby:        "properties.name asc, properties.name desc",
+			expectedStatus: http.StatusOK,
+			expectedOrder:  []string{"system-bravo", "system-alpha"},
+		},
+		{
+			name:           "unknown property is ignored, falls back to default",
+			orderby:        "properties.doesNotExist desc",
+			expectedStatus: http.StatusOK,
+			expectedOrder:  []string{"system-alpha", "system-bravo"},
+		},
+		{
+			name:           "unknown non-property field is rejected",
+			orderby:        "bogus desc",
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "invalid direction is rejected",
+			orderby:        "identifier sideways",
+			expectedStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+				Method:   http.MethodGet,
+				Endpoint: "/systems?$orderby=" + url.QueryEscape(tt.orderby),
+				Tenant:   tenant,
+				Headers:  headers,
+			})
+
+			assert.Equal(t, tt.expectedStatus, w.Code)
+
+			if tt.expectedStatus != http.StatusOK {
+				return
+			}
+
+			response := testutils.GetJSONBody[cmkapi.SystemList](t, w)
+			identifiers := make([]string, 0, len(response.Value))
+			for _, sys := range response.Value {
+				identifiers = append(identifiers, *sys.Identifier)
+			}
+
+			assert.Equal(t, tt.expectedOrder, identifiers)
 		})
 	}
 }

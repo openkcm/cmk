@@ -86,6 +86,7 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 					Actions: []RepoAction{
 						RepoActionFirst,
 						RepoActionList,
+						RepoActionCount,
 					},
 				},
 				{
@@ -199,6 +200,7 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 					Actions: []RepoAction{
 						RepoActionFirst,
 						RepoActionList,
+						RepoActionCount,
 					},
 				},
 				{
@@ -219,6 +221,14 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 						RepoActionUpdate,
 						RepoActionCount,
 						RepoActionList,
+					},
+				},
+				{
+					Type: RepoResourceTypeWorkflowKeyConfiguration,
+					Actions: []RepoAction{
+						// Create+Update required by Set(WorkflowKeyConfiguration) during approver auto-assignment
+						RepoActionCreate,
+						RepoActionUpdate,
 					},
 				},
 				{
@@ -364,6 +374,7 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 					Actions: []RepoAction{
 						RepoActionFirst,
 						RepoActionList,
+						RepoActionCount,
 						RepoActionDelete,
 						RepoActionCreate,
 						RepoActionUpdate,
@@ -451,12 +462,14 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 			ID: constants.InternalTaskWorkflowCleanupPolicy,
 			ResourceTypes: []Resource[RepoResourceType, RepoAction]{
 				{
-					// First+List: GetWorkflowConfig flat-row read with legacy-blob fallback.
+					// First+List+Count: GetWorkflowConfig flat-row read via ProcessInBatch,
+					// which calls List then Count when rows are present.
 					// Update+Create: Set (upsert) called by SetWorkflowConfig when no config exists.
 					Type: RepoResourceTypeTenantconfig,
 					Actions: []RepoAction{
 						RepoActionFirst,
 						RepoActionList,
+						RepoActionCount,
 						RepoActionUpdate,
 						RepoActionCreate,
 					},

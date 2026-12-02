@@ -21,6 +21,7 @@ import (
 	md "github.com/oapi-codegen/nethttp-middleware"
 
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
+	"github.com/openkcm/cmk/internal/auditor"
 	authz_loader "github.com/openkcm/cmk/internal/authz/loader"
 	authz_repo "github.com/openkcm/cmk/internal/authz/repo"
 	"github.com/openkcm/cmk/internal/clients"
@@ -71,6 +72,8 @@ type TestAPIServerConfig struct {
 }
 
 // NewAPIServer creates a new API server with the given database connection
+//
+//nolint:funlen
 func NewAPIServer(
 	tb testing.TB,
 	dbCon *multitenancy.DB,
@@ -98,18 +101,20 @@ func NewAPIServer(
 	)
 
 	if testCfg.GRPCCon != nil {
-		factory, err = clients.NewFactory(config.Services{
-			Registry: &commoncfg.GRPCClient{
-				Enabled: true,
-				Address: testCfg.GRPCCon.Target(),
-				SecretRef: &commoncfg.SecretRef{
-					Type: commoncfg.InsecureSecretType,
+		factory, err = clients.NewFactory(&config.Config{
+			Services: config.Services{
+				Registry: &commoncfg.GRPCClient{
+					Enabled: true,
+					Address: testCfg.GRPCCon.Target(),
+					SecretRef: &commoncfg.SecretRef{
+						Type: commoncfg.InsecureSecretType,
+					},
 				},
 			},
 		})
 		assert.NoError(tb, err)
 	} else {
-		factory, err = clients.NewFactory(config.Services{})
+		factory, err = clients.NewFactory(&config.Config{})
 		assert.NoError(tb, err)
 	}
 
@@ -128,7 +133,7 @@ func NewAPIServer(
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 
 	controller := cmk.NewAPIController(tb.Context(), authzRepo, &cfg, factory,
-		migrator, svcRegistry, authzRepoLoader, authzAPILoader, testCfg.Flags)
+		migrator, svcRegistry, authzRepoLoader, authzAPILoader, testCfg.Flags, auditor.New(ctx, &cfg))
 
 	return startAPIServer(tb, controller, testCfg)
 }

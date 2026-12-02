@@ -50,13 +50,15 @@ type System interface {
 }
 
 type SystemManager struct {
-	repo             repo.Repo
-	registry         registry.Service
-	eventFactory     *eventprocessor.EventFactory
-	sisClient        *SystemInformation
-	KeyConfigManager *KeyConfigManager
-	ContextModelsCfg config.System
-	user             User
+	repo                  repo.Repo
+	registry              registry.Service
+	eventFactory          *eventprocessor.EventFactory
+	sisClient             *SystemInformation
+	KeyConfigManager      *KeyConfigManager
+	SystemGroupingManager SystemGroup
+	tenantConfig          SystemGroupConfigGetter
+	ContextSystemModel    config.System
+	user                  User
 }
 
 type SystemFilter struct {
@@ -140,12 +142,15 @@ func NewSystemManager(
 	cfg *config.Config,
 	keyConfigManager *KeyConfigManager,
 	user User,
+	tenantConfigs SystemGroupConfigGetter,
 ) *SystemManager {
 	manager := &SystemManager{
-		repo:             repository,
-		eventFactory:     eventFactory,
-		KeyConfigManager: keyConfigManager,
-		user:             user,
+		repo:                  repository,
+		eventFactory:          eventFactory,
+		KeyConfigManager:      keyConfigManager,
+		SystemGroupingManager: NewSystemGroup(repository),
+		user:                  user,
+		tenantConfig:          tenantConfigs,
 	}
 
 	if clientsFactory != nil {
@@ -154,7 +159,7 @@ func NewSystemManager(
 		log.Warn(ctx, "Creating SystemManager without registry client")
 	}
 
-	manager.ContextModelsCfg = cfg.ContextModels.System
+	manager.ContextSystemModel = cfg.ContextModels.System
 
 	sisClient, err := NewSystemInformationManager(repository, authzLoader,
 		svcRegistry, &cfg.ContextModels.System)
@@ -209,11 +214,11 @@ func (m *SystemManager) GetAllSystems(
 
 	query := filterQuery.Merge(searchQuery)
 
-	// Sort by identifier ascending by default
-	query = query.Order(repo.OrderField{
-		Field:     repo.IdentifierField,
-		Direction: repo.Asc,
-	})
+	if err := applyOrderOrDefault(params, query, func(q *repo.Query) {
+		q.Order(repo.OrderField{Field: repo.IdentifierField, Direction: repo.Asc})
+	}); err != nil {
+		return nil, 0, err
+	}
 
 	pagination := params.GetPagination()
 
@@ -500,7 +505,7 @@ func (m *SystemManager) UnmapSystemFromRegistry(ctx context.Context, system *mod
 
 	_, err = m.registry.Mapping().UnmapSystemFromTenant(ctx, &mappingv1.UnmapSystemFromTenantRequest{
 		ExternalId: system.Identifier,
-		Type:       strings.ToLower(string(system.Type)),
+		Type:       strings.ToLower(system.Type),
 		TenantId:   tenant,
 	})
 
@@ -641,7 +646,18 @@ func (m *SystemManager) createSystemIfNotExists(ctx context.Context, newSystem *
 	ctx = model.LogInjectSystem(ctx, newSystem)
 	log.Info(ctx, "Found new system from registry, adding to CMK DB")
 
-	err := m.repo.Create(ctx, newSystem)
+	err := m.repo.Transaction(ctx, func(ctx context.Context) error {
+		err := m.repo.Create(ctx, newSystem)
+		if err != nil {
+			return err
+		}
+
+		err = m.SystemGroupingManager.HandleNewSystem(ctx, newSystem, m.tenantConfig)
+		if err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return errs.Wrap(ErrCreatingSystem, err)
 	}
@@ -681,13 +697,22 @@ func (m *SystemManager) removeSystemsNotInRegistry(ctx context.Context, registry
 								),
 							)
 
-							// Delete the system (BeforeDelete hook will automatically delete associated properties)
-							_, err := m.repo.Delete(ctx, &model.System{ID: dbSystem.ID}, query)
+							err := m.repo.Transaction(ctx, func(ctx context.Context) error {
+								// Delete the system (BeforeDelete hook will automatically delete associated properties)
+								_, err := m.repo.Delete(ctx, &model.System{ID: dbSystem.ID}, query)
+								if err != nil {
+									return err
+								}
+								err = m.SystemGroupingManager.HandleDeleteSystem(ctx, dbSystem)
+								if err != nil {
+									return err
+								}
+								return nil
+							})
 							if err != nil {
 								log.Error(ctx, "Failed to delete system", err)
 								return err
 							}
-
 							log.Info(ctx, "Successfully removed system from CMK DB")
 						}
 					}

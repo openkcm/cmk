@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 
 	"github.com/openkcm/cmk/internal/async"
+	"github.com/openkcm/cmk/internal/auditor"
 	eventprocessor "github.com/openkcm/cmk/internal/event-processor"
 	"github.com/openkcm/cmk/internal/model"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/certificateissuer"
@@ -14,10 +15,6 @@ import (
 )
 
 var GetPluginAlgorithm = getPluginAlgorithm
-
-var BuildWorkflowConfigFromRows = buildWorkflowConfigFromRows
-
-var BuildKeystoreConfigFromRows = buildKeystoreConfigFromRows
 
 var ValidateWorkflowConfig = validateWorkflowConfig
 
@@ -95,9 +92,13 @@ func (w *WorkflowManager) SetAsyncClient(client async.Client) {
 func (w *WorkflowManager) ValidateApproverCount(
 	ctx context.Context,
 	workflow *model.Workflow,
-	minimumApprovals int,
+	requiredApprovals int,
 ) (bool, error) {
-	return w.validateApproverCount(ctx, workflow, minimumApprovals)
+	keyConfigs, err := w.getKeyConfigurationsFromArtifact(ctx, workflow)
+	if err != nil {
+		return false, err
+	}
+	return w.validateApproverCount(ctx, workflow, requiredApprovals, keyConfigs)
 }
 
 func (m *TenantManager) UnmapSystemErrorCanContinue(ctx context.Context, err error) OffboardingStatus {
@@ -129,6 +130,10 @@ func (km *KeyManager) IsNewKeyVersion(
 	keyResp *keymanagement.GetKeyVersionsResponse,
 ) (bool, error) {
 	return km.isNewKeyVersion(ctx, key, keyResp)
+}
+
+func (km *KeyManager) SetAuditorForTest(a *auditor.Auditor) {
+	km.cmkAuditor = a
 }
 
 // CreateKeyRetryDelay exposes the package-level retry delay so tests can set it to

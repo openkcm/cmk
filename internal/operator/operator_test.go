@@ -27,7 +27,8 @@ import (
 	authgrpc "github.com/openkcm/api-sdk/proto/kms/api/cmk/registry/auth/v1"
 	mappingv1 "github.com/openkcm/api-sdk/proto/kms/api/cmk/registry/mapping/v1"
 	tenantgrpc "github.com/openkcm/api-sdk/proto/kms/api/cmk/registry/tenant/v1"
-	oidcmappinggrpc "github.com/openkcm/api-sdk/proto/kms/api/cmk/sessionmanager/oidcmapping/v1"
+	tenantconfiggrpc "github.com/openkcm/api-sdk/proto/kms/api/cmk/registry/tenant_config/v1"
+	trustmappingv1 "github.com/openkcm/api-sdk/proto/kms/api/cmk/sessionmanager/trustmapping/v1"
 	slogctx "github.com/veqryn/slog-context"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	stduuid "uuid"
@@ -98,7 +99,7 @@ func createManagers(
 	dbCon *multitenancy.DB,
 	cfg *config.Config,
 	svcRegistry serviceapi.Registry,
-) (*manager.TenantManager, *manager.GroupManager, repo.Repo) {
+) (*manager.TenantManager, *manager.GroupManager, repo.Repo, *manager.TenantConfigManager) {
 	t.Helper()
 
 	r := sql.NewRepository(dbCon)
@@ -112,7 +113,7 @@ func createManagers(
 
 	cmkAuditor := auditor.New(ctx, cfg)
 
-	f, err := clients.NewFactory(config.Services{})
+	f, err := clients.NewFactory(&config.Config{})
 	assert.NoError(t, err)
 
 	cm := manager.NewCertificateManager(ctx, authzRepo, svcRegistry, cfg)
@@ -129,17 +130,21 @@ func createManagers(
 		cfg,
 		kcm,
 		um,
+		nil,
 	)
+
+	tcm := manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil)
 
 	km := manager.NewKeyManager(
 		authzRepo,
 		svcRegistry,
-		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil),
+		tcm,
 		kcm,
 		um,
 		cm,
 		nil,
 		cmkAuditor,
+		nil,
 		nil,
 		nil,
 	)
@@ -149,7 +154,8 @@ func createManagers(
 
 	return manager.NewTenantManager(authzRepo, sys, km, um, cmkAuditor, migrator),
 		manager.NewGroupManager(authzRepo, svcRegistry, um),
-		authzRepo
+		authzRepo,
+		tcm
 }
 
 func createInvalidOperatorRequest(
@@ -175,7 +181,7 @@ func createInvalidOperatorRequest(
 		sessionmanager.NewMockService(sessionManagerClient),
 	)
 
-	op, err := operator.NewTenantOperator(unusedDB, cfg, operatorTarget, clientFactory, tenantManager, groupManager, authzRepo)
+	op, err := operator.NewTenantOperator(unusedDB, cfg, operatorTarget, clientFactory, tenantManager, groupManager, nil, authzRepo)
 	require.NoError(t, err)
 
 	go func() {
@@ -221,11 +227,11 @@ func TestNewTenantOperator(t *testing.T) {
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	tenantManager, groupManager, authzRepo := createManagers(t, dbConn, cfg, svcRegistry)
+	tenantManager, groupManager, authzRepo, _ := createManagers(t, dbConn, cfg, svcRegistry)
 
 	t.Run(
 		"nil db", func(t *testing.T) {
-			op, err := operator.NewTenantOperator(nil, cfg, operatorTarget, clientFactory, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(nil, cfg, operatorTarget, clientFactory, tenantManager, groupManager, nil, authzRepo)
 			assert.Nil(t, op)
 			assert.Error(t, err)
 		},
@@ -234,7 +240,7 @@ func TestNewTenantOperator(t *testing.T) {
 	t.Run(
 		"nil amqp", func(t *testing.T) {
 			target := orbital.TargetOperator{}
-			op, err := operator.NewTenantOperator(dbConn, cfg, target, clientFactory, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(dbConn, cfg, target, clientFactory, tenantManager, groupManager, nil, authzRepo)
 			assert.Nil(t, op)
 			assert.Error(t, err)
 		},
@@ -242,7 +248,7 @@ func TestNewTenantOperator(t *testing.T) {
 
 	t.Run(
 		"nil factory client", func(t *testing.T) {
-			op, err := operator.NewTenantOperator(dbConn, cfg, operatorTarget, nil, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(dbConn, cfg, operatorTarget, nil, tenantManager, groupManager, nil, authzRepo)
 			assert.Nil(t, op)
 			assert.Error(t, err)
 		},
@@ -250,7 +256,7 @@ func TestNewTenantOperator(t *testing.T) {
 
 	t.Run(
 		"valid operator", func(t *testing.T) {
-			op, err := operator.NewTenantOperator(dbConn, cfg, operatorTarget, clientFactory, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(dbConn, cfg, operatorTarget, clientFactory, tenantManager, groupManager, nil, authzRepo)
 			require.NoError(t, err)
 			assert.NotNil(t, op)
 		},
@@ -279,6 +285,22 @@ func TestRunOperator(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		assert.Fail(t, "RunOperator did not stop within the expected time after context cancellation")
 	}
+}
+
+func TestRunOperatorMetricsError(t *testing.T) {
+	testConfig := newTestOperator(t)
+	provider := &testutils.FailingMeterProvider{
+		Err: errors.New("metric collector failed"), //nolint:err113
+	}
+	originalProvider := otel.GetMeterProvider()
+	t.Cleanup(func() { otel.SetMeterProvider(originalProvider) })
+	otel.SetMeterProvider(provider)
+
+	ctx, cancel := context.WithCancel(createContext(t))
+	cancel()
+
+	require.NoError(t, testConfig.TenantOperator.RunOperator(ctx))
+	assert.True(t, provider.Called.Load(), "metric creation must fail during operator initialization")
 }
 
 func TestHandleCreateTenant(t *testing.T) {
@@ -591,7 +613,7 @@ func TestHandleApplyAuth_InvalidData(t *testing.T) {
 					Client: responder,
 				}
 				cfg := &config.Config{}
-				op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, nil, nil, nil)
+				op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, nil, nil, nil, nil)
 				require.NoError(t, err)
 
 				go func() {
@@ -637,7 +659,7 @@ func TestHandleApplyAuth_IssuerUpdate(t *testing.T) {
 				sessionmanager.NewMockService(unusedSMClient),
 			)
 
-			op, err := operator.NewTenantOperator(db, cfg, operatorTarget, clientFactory, nil, nil, sql.NewRepository(db))
+			op, err := operator.NewTenantOperator(db, cfg, operatorTarget, clientFactory, nil, nil, nil, sql.NewRepository(db))
 			require.NoError(t, err)
 
 			go func() {
@@ -676,7 +698,7 @@ func TestHandleApplyAuth_SessionManagerResponse(t *testing.T) {
 	tests := []struct {
 		name               string
 		expTaskResponse    orbital.TaskResponse
-		sessionManagerResp *oidcmappinggrpc.ApplyOIDCMappingResponse
+		sessionManagerResp *trustmappingv1.ApplyTrustMappingResponse
 		sessionManagerErr  error
 	}{
 		{
@@ -693,18 +715,18 @@ func TestHandleApplyAuth_SessionManagerResponse(t *testing.T) {
 				Status:       string(orbital.TaskStatusFailed),
 				ErrorMessage: operator.ErrFailedApplyOIDC.Error(),
 			},
-			sessionManagerResp: &oidcmappinggrpc.ApplyOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.ApplyTrustMappingResponse_builder{
 				Success: false,
-			},
+			}.Build(),
 		},
 		{
 			name: "should return done task and update issuer when session manager applies successfully",
 			expTaskResponse: orbital.TaskResponse{
 				Status: string(orbital.TaskStatusDone),
 			},
-			sessionManagerResp: &oidcmappinggrpc.ApplyOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.ApplyTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 		},
 	}
 
@@ -733,7 +755,7 @@ func TestHandleApplyAuth_SessionManagerResponse(t *testing.T) {
 					registry.NewMockService(nil, unusedRegistryClient, mappingv1.NewServiceClient(clientCon)),
 					sessionmanager.NewMockService(sessionManagerClient),
 				)
-				op, err := operator.NewTenantOperator(db, cfg, operatorTarget, clientFactory, nil, nil, r)
+				op, err := operator.NewTenantOperator(db, cfg, operatorTarget, clientFactory, nil, nil, nil, r)
 				require.NoError(t, err)
 
 				go func() {
@@ -764,15 +786,15 @@ func TestHandleApplyAuth_SessionManagerResponse(t *testing.T) {
 				}
 
 				noOfCalls := 0
-				sessionManagerClient.MockApplyOIDCMapping = func(
+				sessionManagerClient.MockApplyTrustMapping = func(
 					_ context.Context,
-					req *oidcmappinggrpc.ApplyOIDCMappingRequest,
-				) (*oidcmappinggrpc.ApplyOIDCMappingResponse, error) {
+					req *trustmappingv1.ApplyTrustMappingRequest,
+				) (*trustmappingv1.ApplyTrustMappingResponse, error) {
 					assert.Equal(t, auth.GetTenantId(), req.GetTenantId())
-					assert.Equal(t, issuerURL, req.GetIssuer())
-					assert.Equal(t, jwksURI, req.GetJwksUri())
-					assert.Equal(t, []string{audiences}, req.GetAudiences())
-					assert.Equal(t, clientID, req.GetClientId())
+					assert.Equal(t, issuerURL, req.GetOidc().GetIssuer())
+					assert.Equal(t, jwksURI, req.GetOidc().GetJwksUri())
+					assert.Equal(t, []string{audiences}, req.GetOidc().GetAudiences())
+					assert.Equal(t, clientID, req.GetOidc().GetClientId())
 
 					noOfCalls++
 
@@ -849,7 +871,7 @@ func TestHandleRemoveAuth_InvalidData(t *testing.T) {
 					Client: responder,
 				}
 				cfg := &config.Config{}
-				op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, nil, nil, nil)
+				op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, nil, nil, nil, nil)
 				require.NoError(t, err)
 
 				go func() {
@@ -880,7 +902,7 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 	tests := []struct {
 		name               string
 		expTaskResponse    orbital.TaskResponse
-		sessionManagerResp *oidcmappinggrpc.RemoveOIDCMappingResponse
+		sessionManagerResp *trustmappingv1.RemoveTrustMappingResponse
 		sessionManagerErr  error
 	}{
 		{
@@ -889,9 +911,9 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 				Status:            string(orbital.TaskStatusProcessing),
 				ReconcileAfterSec: 15,
 			},
-			sessionManagerResp: &oidcmappinggrpc.RemoveOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.RemoveTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 			sessionManagerErr: assert.AnError,
 		},
 		{
@@ -900,9 +922,9 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 				Status:       string(orbital.TaskStatusFailed),
 				ErrorMessage: operator.ErrFailedResponse.Error(),
 			},
-			sessionManagerResp: &oidcmappinggrpc.RemoveOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.RemoveTrustMappingResponse_builder{
 				Success: false,
-			},
+			}.Build(),
 		},
 		{
 			// codes.Internal fails terminally (not retried) by design.
@@ -918,9 +940,9 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 			expTaskResponse: orbital.TaskResponse{
 				Status: string(orbital.TaskStatusDone),
 			},
-			sessionManagerResp: &oidcmappinggrpc.RemoveOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.RemoveTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 		},
 	}
 
@@ -943,7 +965,7 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 					registry.NewMockService(nil, unusedRegistryClient, mappingv1.NewServiceClient(clientCon)),
 					sessionmanager.NewMockService(sessionManagerClient),
 				)
-				op, err := operator.NewTenantOperator(unusedDB, cfg, operatorTarget, clientFactory, nil, nil, nil)
+				op, err := operator.NewTenantOperator(unusedDB, cfg, operatorTarget, clientFactory, nil, nil, nil, nil)
 				require.NoError(t, err)
 
 				go func() {
@@ -964,10 +986,10 @@ func TestHandleRemoveAuth_SessionManagerResponse(t *testing.T) {
 				}
 
 				noOfCalls := 0
-				sessionManagerClient.MockRemoveOIDCMapping = func(
+				sessionManagerClient.MockRemoveTrustMapping = func(
 					_ context.Context,
-					req *oidcmappinggrpc.RemoveOIDCMappingRequest,
-				) (*oidcmappinggrpc.RemoveOIDCMappingResponse, error) {
+					req *trustmappingv1.RemoveTrustMappingRequest,
+				) (*trustmappingv1.RemoveTrustMappingResponse, error) {
 					assert.Equal(t, auth.GetTenantId(), req.GetTenantId())
 
 					noOfCalls++
@@ -1001,18 +1023,18 @@ func TestHandleBlockTenant(t *testing.T) {
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	tenantManager, groupManager, authzRepo := createManagers(t, unusedDB, cfg, svcRegistry)
+	tenantManager, groupManager, authzRepo, _ := createManagers(t, unusedDB, cfg, svcRegistry)
 
 	t.Run("should return failed task when tenant data is invalid", func(t *testing.T) {
 		sessionManagerClient, taskReq, responder := createInvalidOperatorRequest(
 			t, taskType, cfg, unusedRegistryClient, unusedDB, clientCon, tenantManager, groupManager, authzRepo)
 		noOfCalls := 0
-		sessionManagerClient.MockBlockOIDCMapping = func(
+		sessionManagerClient.MockBlockTrustMapping = func(
 			_ context.Context,
-			_ *oidcmappinggrpc.BlockOIDCMappingRequest,
-		) (*oidcmappinggrpc.BlockOIDCMappingResponse, error) {
+			_ *trustmappingv1.BlockTrustMappingRequest,
+		) (*trustmappingv1.BlockTrustMappingResponse, error) {
 			noOfCalls++
-			return &oidcmappinggrpc.BlockOIDCMappingResponse{}, nil
+			return trustmappingv1.BlockTrustMappingResponse_builder{}.Build(), nil
 		}
 
 		responder.NewRequest(taskReq)
@@ -1026,7 +1048,7 @@ func TestHandleBlockTenant(t *testing.T) {
 
 	tests := []struct {
 		name               string
-		sessionManagerResp *oidcmappinggrpc.BlockOIDCMappingResponse
+		sessionManagerResp *trustmappingv1.BlockTrustMappingResponse
 		sessionManagerErr  error
 		expTaskResponse    orbital.TaskResponse
 	}{
@@ -1040,9 +1062,9 @@ func TestHandleBlockTenant(t *testing.T) {
 		},
 		{
 			name: "should return failed task when session manager returns unsuccessful response",
-			sessionManagerResp: &oidcmappinggrpc.BlockOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.BlockTrustMappingResponse_builder{
 				Success: false,
-			},
+			}.Build(),
 			expTaskResponse: orbital.TaskResponse{
 				Status:       string(orbital.TaskStatusFailed),
 				ErrorMessage: operator.ErrFailedResponse.Error(),
@@ -1050,9 +1072,9 @@ func TestHandleBlockTenant(t *testing.T) {
 		},
 		{
 			name: "should return done task when session manager blocks successfully",
-			sessionManagerResp: &oidcmappinggrpc.BlockOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.BlockTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 			expTaskResponse: orbital.TaskResponse{
 				Status: string(orbital.TaskStatusDone),
 			},
@@ -1071,7 +1093,7 @@ func TestHandleBlockTenant(t *testing.T) {
 				sessionmanager.NewMockService(sessionManagerClient),
 			)
 
-			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, tenantManager, groupManager, nil, authzRepo)
 			require.NoError(t, err)
 
 			go func() {
@@ -1092,10 +1114,10 @@ func TestHandleBlockTenant(t *testing.T) {
 			}
 
 			noOfCalls := 0
-			sessionManagerClient.MockBlockOIDCMapping = func(
+			sessionManagerClient.MockBlockTrustMapping = func(
 				_ context.Context,
-				req *oidcmappinggrpc.BlockOIDCMappingRequest,
-			) (*oidcmappinggrpc.BlockOIDCMappingResponse, error) {
+				req *trustmappingv1.BlockTrustMappingRequest,
+			) (*trustmappingv1.BlockTrustMappingResponse, error) {
 				assert.Equal(t, tenant.GetId(), req.GetTenantId())
 
 				noOfCalls++
@@ -1115,6 +1137,176 @@ func TestHandleBlockTenant(t *testing.T) {
 	}
 }
 
+type fakeTenantConfigClient struct {
+	resp *tenantconfiggrpc.GetTenantConfigResponse
+	err  error
+}
+
+func (f *fakeTenantConfigClient) GetTenantConfig(
+	_ context.Context,
+	_ *tenantconfiggrpc.GetTenantConfigRequest,
+	_ ...grpc.CallOption,
+) (*tenantconfiggrpc.GetTenantConfigResponse, error) {
+	return f.resp, f.err
+}
+
+func (f *fakeTenantConfigClient) UpdateTenantConfig(
+	_ context.Context,
+	_ *tenantconfiggrpc.UpdateTenantConfigRequest,
+	_ ...grpc.CallOption,
+) (*tenantconfiggrpc.UpdateTenantConfigResponse, error) {
+	return tenantconfiggrpc.UpdateTenantConfigResponse_builder{}.Build(), nil
+}
+
+type fakeLimitWriter struct {
+	got    model.TenantLimits
+	called bool
+	err    error
+}
+
+func (f *fakeLimitWriter) SetTenantConfig(_ context.Context, _ model.TenantConfiguration) error {
+	return f.err
+}
+
+func (f *fakeLimitWriter) SetTenantLimits(_ context.Context, o *model.TenantLimits) (*model.TenantLimits, error) {
+	f.called = true
+	f.got = *o
+	return o, f.err
+}
+
+func TestHandleUpdateTenantConfig(t *testing.T) {
+	unusedDB := &multitenancy.DB{}
+	_, clientCon := testutils.NewGRPCSuite(t)
+	unusedRegistryClient := tenantgrpc.NewServiceClient(clientCon)
+
+	taskType := tenantconfiggrpc.TenantConfigAction_TENANT_CONFIG_ACTION_UPDATE.String()
+
+	cfg := &config.Config{Database: testutils.TestDB}
+
+	validData, err := proto.Marshal(&tenantgrpc.Tenant{Id: uuid.NewString()})
+	require.NoError(t, err)
+
+	emptyIDData, err := proto.Marshal(&tenantgrpc.Tenant{Id: ""})
+	require.NoError(t, err)
+
+	configResp := tenantconfiggrpc.GetTenantConfigResponse_builder{
+		Values: tenantconfiggrpc.TenantConfigurationValues_builder{
+			SystemLimit:    proto.Int32(5),
+			KeyLimit:       proto.Int32(10),
+			KeyConfigLimit: proto.Int32(3),
+		}.Build(),
+	}.Build()
+
+	tests := []struct {
+		name        string
+		data        []byte
+		configResp  *tenantconfiggrpc.GetTenantConfigResponse
+		configErr   error
+		writerErr   error
+		wantStatus  string
+		wantState   string
+		wantWritten bool
+		want        model.TenantLimits
+	}{
+		{
+			name:       "invalid task data fails the task",
+			data:       []byte("not a proto"),
+			wantStatus: string(orbital.TaskStatusFailed),
+			wantState:  operator.WorkingStateInvalidTaskData,
+		},
+		{
+			name:       "registry fetch error reconciles without writing",
+			data:       validData,
+			configErr:  assert.AnError,
+			wantStatus: string(orbital.TaskStatusProcessing),
+			wantState:  operator.WorkingStateTenantConfigFetchFailed,
+		},
+		{
+			name:       "empty tenant id fails the task without a fetch",
+			data:       emptyIDData,
+			wantStatus: string(orbital.TaskStatusFailed),
+			wantState:  operator.WorkingStateInvalidTaskData,
+		},
+		{
+			name:       "response without values reconciles without writing",
+			data:       validData,
+			configResp: tenantconfiggrpc.GetTenantConfigResponse_builder{}.Build(),
+			wantStatus: string(orbital.TaskStatusProcessing),
+			wantState:  operator.WorkingStateTenantConfigFetchFailed,
+		},
+		{
+			name:        "pulled limits are persisted and the task completes",
+			data:        validData,
+			configResp:  configResp,
+			wantStatus:  string(orbital.TaskStatusDone),
+			wantWritten: true,
+			want:        model.TenantLimits{Systems: new(5), Keys: new(10), KeyConfigs: new(3)},
+		},
+		{
+			name: "absent fields are cleared, present field persisted",
+			data: validData,
+			configResp: tenantconfiggrpc.GetTenantConfigResponse_builder{
+				Values: tenantconfiggrpc.TenantConfigurationValues_builder{
+					KeyLimit: proto.Int32(10),
+				}.Build(),
+			}.Build(),
+			wantStatus:  string(orbital.TaskStatusDone),
+			wantWritten: true,
+			want:        model.TenantLimits{Systems: nil, Keys: new(10), KeyConfigs: nil},
+		},
+		{
+			name:        "write error reconciles",
+			data:        validData,
+			configResp:  configResp,
+			writerErr:   assert.AnError,
+			wantStatus:  string(orbital.TaskStatusProcessing),
+			wantState:   operator.WorkingStateTenantConfigWriteFailed,
+			wantWritten: true,
+			want:        model.TenantLimits{Systems: new(5), Keys: new(10), KeyConfigs: new(3)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			responder := respondertest.NewResponder()
+			registryService := &registry.MockServiceStruct{
+				TenantClient:       unusedRegistryClient,
+				MappingClient:      mappingv1.NewServiceClient(clientCon),
+				TenantConfigClient: &fakeTenantConfigClient{resp: tt.configResp, err: tt.configErr},
+			}
+			clientFactory := mockClient.NewMockFactory(
+				registryService,
+				sessionmanager.NewMockService(sessionmanager.NewFakeSessionManagerClient()),
+			)
+			writer := &fakeLimitWriter{err: tt.writerErr}
+
+			op, err := operator.NewTenantOperator(
+				unusedDB, cfg, orbital.TargetOperator{Client: responder}, clientFactory,
+				&MockTenantManager{}, nil, writer, nil,
+			)
+			require.NoError(t, err)
+
+			go func() {
+				assert.NoError(t, op.RunOperator(createContext(t)))
+			}()
+
+			taskReq := orbital.TaskRequest{TaskID: stduuid.New(), Type: taskType, Data: tt.data}
+			responder.NewRequest(taskReq)
+			taskResp := responder.NewResponse()
+
+			assert.Equal(t, taskReq.TaskID, taskResp.TaskID)
+			assert.Equal(t, tt.wantStatus, taskResp.Status)
+			if tt.wantState != "" {
+				assert.Contains(t, string(taskResp.WorkingState), tt.wantState)
+			}
+			assert.Equal(t, tt.wantWritten, writer.called)
+			if tt.wantWritten {
+				assert.Equal(t, tt.want, writer.got)
+			}
+		})
+	}
+}
+
 func TestHandleUnblockTenant(t *testing.T) {
 	unusedDB := &multitenancy.DB{}
 	_, clientCon := testutils.NewGRPCSuite(t)
@@ -1128,18 +1320,18 @@ func TestHandleUnblockTenant(t *testing.T) {
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	tenantManager, groupManager, authzRepo := createManagers(t, unusedDB, cfg, svcRegistry)
+	tenantManager, groupManager, authzRepo, _ := createManagers(t, unusedDB, cfg, svcRegistry)
 
 	t.Run("should return failed task when tenant data is invalid", func(t *testing.T) {
 		sessionManagerClient, taskReq, responder := createInvalidOperatorRequest(
 			t, taskType, cfg, unusedRegistryClient, unusedDB, clientCon, tenantManager, groupManager, authzRepo)
 		noOfCalls := 0
-		sessionManagerClient.MockUnblockOIDCMapping = func(
+		sessionManagerClient.MockUnblockTrustMapping = func(
 			_ context.Context,
-			_ *oidcmappinggrpc.UnblockOIDCMappingRequest,
-		) (*oidcmappinggrpc.UnblockOIDCMappingResponse, error) {
+			_ *trustmappingv1.UnblockTrustMappingRequest,
+		) (*trustmappingv1.UnblockTrustMappingResponse, error) {
 			noOfCalls++
-			return &oidcmappinggrpc.UnblockOIDCMappingResponse{}, nil
+			return trustmappingv1.UnblockTrustMappingResponse_builder{}.Build(), nil
 		}
 
 		responder.NewRequest(taskReq)
@@ -1153,7 +1345,7 @@ func TestHandleUnblockTenant(t *testing.T) {
 
 	tests := []struct {
 		name               string
-		sessionManagerResp *oidcmappinggrpc.UnblockOIDCMappingResponse
+		sessionManagerResp *trustmappingv1.UnblockTrustMappingResponse
 		sessionManagerErr  error
 		expTaskResponse    orbital.TaskResponse
 	}{
@@ -1167,9 +1359,9 @@ func TestHandleUnblockTenant(t *testing.T) {
 		},
 		{
 			name: "should return failed task when session manager returns unsuccessful response",
-			sessionManagerResp: &oidcmappinggrpc.UnblockOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.UnblockTrustMappingResponse_builder{
 				Success: false,
-			},
+			}.Build(),
 			expTaskResponse: orbital.TaskResponse{
 				Status:       string(orbital.TaskStatusFailed),
 				ErrorMessage: operator.ErrFailedResponse.Error(),
@@ -1177,9 +1369,9 @@ func TestHandleUnblockTenant(t *testing.T) {
 		},
 		{
 			name: "should return done task when session manager unblocks successfully",
-			sessionManagerResp: &oidcmappinggrpc.UnblockOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.UnblockTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 			expTaskResponse: orbital.TaskResponse{
 				Status: string(orbital.TaskStatusDone),
 			},
@@ -1198,7 +1390,7 @@ func TestHandleUnblockTenant(t *testing.T) {
 				sessionmanager.NewMockService(sessionManagerClient),
 			)
 
-			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, tenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, tenantManager, groupManager, nil, authzRepo)
 			require.NoError(t, err)
 
 			go func() {
@@ -1219,10 +1411,10 @@ func TestHandleUnblockTenant(t *testing.T) {
 			}
 
 			noOfCalls := 0
-			sessionManagerClient.MockUnblockOIDCMapping = func(
+			sessionManagerClient.MockUnblockTrustMapping = func(
 				_ context.Context,
-				req *oidcmappinggrpc.UnblockOIDCMappingRequest,
-			) (*oidcmappinggrpc.UnblockOIDCMappingResponse, error) {
+				req *trustmappingv1.UnblockTrustMappingRequest,
+			) (*trustmappingv1.UnblockTrustMappingResponse, error) {
 				assert.Equal(t, tenant.GetId(), req.GetTenantId())
 
 				noOfCalls++
@@ -1255,7 +1447,7 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	_, groupManager, authzRepo := createManagers(t, unusedDB, cfg, svcRegistry)
+	_, groupManager, authzRepo, _ := createManagers(t, unusedDB, cfg, svcRegistry)
 	mockTenantManager := &MockTenantManager{}
 
 	taskType := tenantgrpc.ACTION_ACTION_TERMINATE_TENANT.String()
@@ -1264,12 +1456,12 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 		sessionManagerClient, taskReq, responder := createInvalidOperatorRequest(
 			t, taskType, cfg, unusedRegistryClient, unusedDB, clientCon, mockTenantManager, groupManager, authzRepo)
 		noOfCalls := 0
-		sessionManagerClient.MockRemoveOIDCMapping = func(
+		sessionManagerClient.MockRemoveTrustMapping = func(
 			_ context.Context,
-			_ *oidcmappinggrpc.RemoveOIDCMappingRequest,
-		) (*oidcmappinggrpc.RemoveOIDCMappingResponse, error) {
+			_ *trustmappingv1.RemoveTrustMappingRequest,
+		) (*trustmappingv1.RemoveTrustMappingResponse, error) {
 			noOfCalls++
-			return &oidcmappinggrpc.RemoveOIDCMappingResponse{}, nil
+			return trustmappingv1.RemoveTrustMappingResponse_builder{}.Build(), nil
 		}
 
 		responder.NewRequest(taskReq)
@@ -1283,15 +1475,15 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 
 	tests := []struct {
 		name               string
-		sessionManagerResp *oidcmappinggrpc.RemoveOIDCMappingResponse
+		sessionManagerResp *trustmappingv1.RemoveTrustMappingResponse
 		sessionManagerErr  error
 		expTaskResponse    orbital.TaskResponse
 	}{
 		{
 			name: "should return task in progress when session manager returns error",
-			sessionManagerResp: &oidcmappinggrpc.RemoveOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.RemoveTrustMappingResponse_builder{
 				Success: true,
-			},
+			}.Build(),
 			sessionManagerErr: assert.AnError,
 			expTaskResponse: orbital.TaskResponse{
 				Status:            string(orbital.TaskStatusProcessing),
@@ -1300,9 +1492,9 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 		},
 		{
 			name: "should return failed task when session manager returns unsuccessful response",
-			sessionManagerResp: &oidcmappinggrpc.RemoveOIDCMappingResponse{
+			sessionManagerResp: trustmappingv1.RemoveTrustMappingResponse_builder{
 				Success: false,
-			},
+			}.Build(),
 			expTaskResponse: orbital.TaskResponse{
 				Status:       string(orbital.TaskStatusFailed),
 				ErrorMessage: operator.ErrFailedResponse.Error(),
@@ -1322,7 +1514,7 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 				sessionmanager.NewMockService(sessionManagerClient),
 			)
 
-			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, mockTenantManager, groupManager, authzRepo)
+			op, err := operator.NewTenantOperator(unusedDB, cfg, target, clientFactory, mockTenantManager, groupManager, nil, authzRepo)
 			require.NoError(t, err)
 
 			go func() {
@@ -1344,10 +1536,10 @@ func TestHandleTerminateTenant_RemoveAuth(t *testing.T) {
 			}
 
 			noOfCalls := 0
-			sessionManagerClient.MockRemoveOIDCMapping = func(
+			sessionManagerClient.MockRemoveTrustMapping = func(
 				_ context.Context,
-				req *oidcmappinggrpc.RemoveOIDCMappingRequest,
-			) (*oidcmappinggrpc.RemoveOIDCMappingResponse, error) {
+				req *trustmappingv1.RemoveTrustMappingRequest,
+			) (*trustmappingv1.RemoveTrustMappingResponse, error) {
 				assert.Equal(t, tenant.GetId(), req.GetTenantId())
 
 				noOfCalls++
@@ -1385,20 +1577,20 @@ func TestHandleTerminateTenant(t *testing.T) {
 	svcRegistry := testutils.NewTestPlugins()
 
 	sessionManagerClient := sessionmanager.NewFakeSessionManagerClient()
-	sessionManagerClient.MockRemoveOIDCMapping = func(
+	sessionManagerClient.MockRemoveTrustMapping = func(
 		_ context.Context,
-		_ *oidcmappinggrpc.RemoveOIDCMappingRequest,
-	) (*oidcmappinggrpc.RemoveOIDCMappingResponse, error) {
-		return &oidcmappinggrpc.RemoveOIDCMappingResponse{
+		_ *trustmappingv1.RemoveTrustMappingRequest,
+	) (*trustmappingv1.RemoveTrustMappingResponse, error) {
+		return trustmappingv1.RemoveTrustMappingResponse_builder{
 			Success: true,
-		}, nil
+		}.Build(), nil
 	}
 	clientFactory := mockClient.NewMockFactory(
 		registry.NewMockService(nil, unusedRegistryClient, mappingv1.NewServiceClient(clientCon)),
 		sessionmanager.NewMockService(sessionManagerClient),
 	)
 
-	_, groupManager, authzRepo := createManagers(t, unusedDB, cfg, svcRegistry)
+	_, groupManager, authzRepo, _ := createManagers(t, unusedDB, cfg, svcRegistry)
 	mockTenantManager := MockTenantManager{}
 
 	taskType := tenantgrpc.ACTION_ACTION_TERMINATE_TENANT.String()
@@ -1473,6 +1665,7 @@ func TestHandleTerminateTenant(t *testing.T) {
 				clientFactory,
 				&mockTenantManager,
 				groupManager,
+				nil,
 				authzRepo,
 			)
 			require.NoError(t, err)
@@ -1544,7 +1737,7 @@ func TestHandleTerminateTenantTimeout(t *testing.T) {
 	)
 
 	svcRegistry := testutils.NewTestPlugins()
-	_, groupManager, authzRepo := createManagers(t, unusedDB, &config.Config{Database: testutils.TestDB}, svcRegistry)
+	_, groupManager, authzRepo, _ := createManagers(t, unusedDB, &config.Config{Database: testutils.TestDB}, svcRegistry)
 	mockTenantManager := &MockTenantManager{}
 
 	cfg := &config.Config{
@@ -1562,6 +1755,7 @@ func TestHandleTerminateTenantTimeout(t *testing.T) {
 		clientFactory,
 		mockTenantManager,
 		groupManager,
+		nil,
 		authzRepo,
 	)
 	require.NoError(t, err)
@@ -1787,9 +1981,9 @@ func TestTenantOperatorTracing(t *testing.T) {
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	tenantManager, groupManager, authzRepo := createManagers(t, dbConn, cfg, svcRegistry)
+	tenantManager, groupManager, authzRepo, tcm := createManagers(t, dbConn, cfg, svcRegistry)
 	op, err := operator.NewTenantOperator(dbConn, cfg, target, clientFactory,
-		tenantManager, groupManager, authzRepo)
+		tenantManager, groupManager, tcm, authzRepo)
 	require.NoError(t, err)
 
 	validData, err := createValidTenantData(tenantID, RegionUSWest1, tenants[0])
@@ -1844,12 +2038,11 @@ type TestConfig struct {
 //   - *multitenancy.DB: the test multitenancy database
 //   - *tenants.FakeTenantService: the fake tenant service for testing
 //   - *sessionmanager.FakeSessionManagerClient: the fake session manager client for testing
-func newTestOperator(t *testing.T, opts ...testutils.TestDBConfigOpt) TestConfig {
+func newTestOperator(t *testing.T) TestConfig {
 	t.Helper()
 	multitenancyDB, list, cfgDB := testutils.NewTestDB(
 		t,
 		testutils.TestDBConfig{CreateDatabase: true},
-		opts...,
 	)
 
 	amqpClient, _ := testutils.NewAMQPClient(t, testutils.AMQPCfg{})
@@ -1879,7 +2072,7 @@ func newTestOperator(t *testing.T, opts ...testutils.TestDBConfigOpt) TestConfig
 
 	svcRegistry := testutils.NewTestPlugins()
 
-	tenantManager, groupManager, authzRepo := createManagers(t, multitenancyDB, cfg, svcRegistry)
+	tenantManager, groupManager, authzRepo, tcm := createManagers(t, multitenancyDB, cfg, svcRegistry)
 	tenantOperator, err := operator.NewTenantOperator(
 		multitenancyDB,
 		cfg,
@@ -1887,6 +2080,7 @@ func newTestOperator(t *testing.T, opts ...testutils.TestDBConfigOpt) TestConfig
 		clientFactory,
 		tenantManager,
 		groupManager,
+		tcm,
 		authzRepo,
 	)
 	require.NoError(t, err, "Failed to create TenantOperator")

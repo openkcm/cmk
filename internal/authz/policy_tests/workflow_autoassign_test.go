@@ -38,7 +38,7 @@ import (
 // the error is NOT an authz error — confirming the policy covered all repo access up
 // to that point.
 //
-// Note: addApproversAndGroupAssociations calls Set(WorkflowApproverGroup) which checks
+// Note: addDBAssociations calls Set(WorkflowApproverGroup) which checks
 // Delete+Create on "workflows" (WorkflowApproverGroup.TableResourceType returns Workflow).
 // HandleTerminalWorkflow calls Patch on System to clear UnderWorkflow, requiring Update
 // on "systems". All three permissions are granted to InternalTaskWorkflowApproversRole.
@@ -71,7 +71,7 @@ func TestWorkflowAutoAssign_AuthzPolicy(t *testing.T) {
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 	certManager := manager.NewCertificateManager(t.Context(), authzRepo, ps, cfg)
 	tagManager := manager.NewTagManager(authzRepo)
-	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, ps, cfg, certManager, nil)
+	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, ps, cfg, certManager, nil, nil)
 	keyConfigManager := manager.NewKeyConfigManager(authzRepo, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 	keyManager := manager.NewKeyManager(
 		authzRepo,
@@ -82,6 +82,7 @@ func TestWorkflowAutoAssign_AuthzPolicy(t *testing.T) {
 		certManager,
 		eventFactory,
 		cmkAuditor,
+		nil,
 		nil,
 		nil,
 	)
@@ -138,5 +139,14 @@ func TestWorkflowAutoAssign_AuthzPolicy(t *testing.T) {
 			"authz denial in log — policy is missing a required permission: %s", buf.String())
 		assert.NotContains(t, strings.ToLower(err.Error()), "unauthorized",
 			"authz error returned — policy is missing a required permission")
+	})
+
+	t.Run("InternalTaskWorkflowApproversRole allows reading workflow config", func(t *testing.T) {
+		seedManager := manager.NewTenantConfigManager(sql.NewRepository(db), ps, cfg, nil, nil, nil)
+		_, err := seedManager.SetWorkflowConfig(cmkcontext.CreateTenantContext(ctx, tenant), testutils.NewWorkflowConfig(func(_ *model.WorkflowConfig) {}))
+		assert.NoError(t, err)
+
+		_, err = wfManager.WorkflowConfig(ctx)
+		assert.NoError(t, err)
 	})
 }

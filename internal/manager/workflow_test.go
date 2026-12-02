@@ -69,18 +69,18 @@ func SetupWorkflowManager(
 	svcRegistry := testutils.NewTestPlugins(opts...)
 
 	certManager := manager.NewCertificateManager(t.Context(), r, svcRegistry, cfg)
-	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, certManager, nil)
-	cmkAuditor := auditor.New(t.Context(), cfg)
+	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, certManager, nil, nil)
+	cmkAuditor := &auditor.Auditor{}
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, nil, cfg, nil)
 	groupManager := manager.NewGroupManager(r, svcRegistry, userManager)
 
-	clientsFactory, err := clients.NewFactory(cfg.Services)
+	clientsFactory, err := clients.NewFactory(cfg)
 	assert.NoError(t, err)
-	systemManager := manager.NewSystemManager(t.Context(), r, nil, clientsFactory, nil, svcRegistry, cfg, keyConfigManager, userManager)
+	systemManager := manager.NewSystemManager(t.Context(), r, nil, clientsFactory, nil, svcRegistry, cfg, keyConfigManager, userManager, nil)
 
-	keym := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil)
+	keym := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil, nil)
 	m := manager.NewWorkflowManager(
 		r, svcRegistry, keym, keyConfigManager, systemManager,
 		groupManager, userManager, nil, tenantConfigManager, cfg,
@@ -129,7 +129,7 @@ func TestWorkflowManager_CheckWorkflow(t *testing.T) {
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user",
 		[]string{uuid.NewString()})
 
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	// Create test group that's registered in SCIM
 	testGroup := testutils.NewGroup(func(g *model.Group) {
@@ -567,7 +567,7 @@ func TestWorkflowManager_CreateWorkflow(t *testing.T) {
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
 	// Create workflow config once for all tests
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	ctxSys, err := cmkcontext.BusinessToInternalContext(ctx,
 		constants.InternalTaskWorkflowApproversRole)
@@ -702,7 +702,7 @@ func TestWorkflowManager_TransitionWorkflow(t *testing.T) {
 	m, repo, tenant := SetupWorkflowManager(t, &config.Config{}, testplugins.WithIdentityManagement(idmPlugin))
 
 	ctx := testutils.CreateCtxWithTenant(tenant)
-	testutils.WriteWorkflowConfig(ctx, t, repo, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, repo, testutils.NewWorkflowConfig(nil))
 
 	t.Run("Should error on invalid event actor", func(t *testing.T) {
 		wf, err := createTestWorkflow(
@@ -1691,7 +1691,7 @@ func TestWorkflowManager_WorkflowCanExpire(t *testing.T) {
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = cmkcontext.InjectBusinessUserData(ctx, &auth.ClientData{Identifier: "User-ID"}, nil)
 
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	tests := []struct {
 		state    model.WorkflowState
@@ -1727,7 +1727,7 @@ func TestWorkflowManager_ExpireWorkflow(t *testing.T) {
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{uuid.NewString()})
 
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	ctxSys, err := cmkcontext.BusinessToInternalContext(ctx, constants.InternalTaskWorkflowExpirationRole)
 	assert.NoError(t, err)
@@ -1803,8 +1803,8 @@ func TestWorkflowManager_CleanupTerminalWorkflows(t *testing.T) {
 	)
 
 	// Create workflow config
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 	testutils.CreateTestEntities(ctx, t, r, group)
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	t.Run("should delete expired terminal workflow", func(t *testing.T) {
 		// Create old terminal workflow (should be deleted)
@@ -2125,8 +2125,10 @@ func setupEligibilityTest(
 	ctx := testutils.CreateCtxWithTenant(tenantID)
 
 	// Create tenant workflow config with minimum approvals matching approver count
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
-		wc.MinimumApprovals = approverCount
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
+		if approverCount >= constants.MinAllowedApprovals && approverCount <= constants.MaxAllowedApprovals {
+			wc.MinAllowedApprovals = approverCount
+		}
 	}))
 
 	// Create key admin group
@@ -2723,7 +2725,7 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 
 	tests := []struct {
 		name              string
-		minimumApprovals  int
+		requiredApprovals int
 		groupMembers      []string // Members in the IAM group
 		expectCanCreate   bool
 		expectError       bool
@@ -2731,7 +2733,7 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 	}{
 		{
 			name:              "single member group - initiator only",
-			minimumApprovals:  2,
+			requiredApprovals: 2,
 			groupMembers:      []string{testUser1},
 			expectCanCreate:   false,
 			expectError:       true,
@@ -2739,25 +2741,25 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 		},
 		{
 			name:              "two members with min=2 - insufficient",
-			minimumApprovals:  2,
+			requiredApprovals: 2,
 			groupMembers:      []string{testUser1, testUser2},
 			expectCanCreate:   false,
 			expectError:       true,
 			expectedErrorType: workflow.ErrWorkflowGroupNotSufficientMembers,
 		},
 		{
-			name:             "three members with min=2 - exact threshold",
-			minimumApprovals: 2,
-			groupMembers:     []string{testUser1, testUser2, testUser3},
-			expectCanCreate:  true,
-			expectError:      false,
+			name:              "three members with min=2 - exact threshold",
+			requiredApprovals: 2,
+			groupMembers:      []string{testUser1, testUser2, testUser3},
+			expectCanCreate:   true,
+			expectError:       false,
 		},
 		{
-			name:             "four members with min=2 - sufficient",
-			minimumApprovals: 2,
-			groupMembers:     []string{testUser1, testUser2, testUser3, testUser4},
-			expectCanCreate:  true,
-			expectError:      false,
+			name:              "four members with min=2 - sufficient",
+			requiredApprovals: 2,
+			groupMembers:      []string{testUser1, testUser2, testUser3, testUser4},
+			expectCanCreate:   true,
+			expectError:       false,
 		},
 	}
 
@@ -2792,7 +2794,7 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 			ctx := testutils.CreateCtxWithTenant(tenant)
 
 			// Create workflow config
-			testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+			testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 			createAuditorGroup(ctx, t, r)
 
 			// Create test group with the IAM identifier that matches IDM
@@ -2826,7 +2828,7 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 			})
 
 			// Act - call ValidateApproverCount with system context
-			canCreate, err := m.ValidateApproverCount(ctxSys, wf, tt.minimumApprovals)
+			canCreate, err := m.ValidateApproverCount(ctxSys, wf, tt.requiredApprovals)
 
 			// Assert
 			assert.Equal(t, tt.expectCanCreate, canCreate,
@@ -2872,7 +2874,7 @@ func TestWorkflowManager_UserRemovedFromGroup(t *testing.T) {
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{}, testplugins.WithIdentityManagement(idmPlugin))
 
 	ctx := testutils.CreateCtxWithTenant(tenant)
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(nil))
 
 	adminGroup := testutils.NewGroup(func(g *model.Group) {
 		g.IAMIdentifier = groupIAM
@@ -3143,10 +3145,10 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 	)
 
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{}, testplugins.WithIdentityManagement(idmPlugin))
-	ctx := testutils.CreateCtxWithTenant(tenant)
-	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, initiatorUserID, []string{approverGroupID})
+	initiatorCtx := testutils.InjectBusinessUserDataIntoContext(testutils.CreateCtxWithTenant(tenant), initiatorUserID, []string{approverGroupID})
 
-	createAuditorGroup(ctx, t, r)
+	createAuditorGroup(initiatorCtx, t, r)
+	testutils.WriteTenantConfig(initiatorCtx, t, r, testutils.NewWorkflowConfig(nil))
 
 	// Create admin group registered in SCIM
 	group := testutils.NewGroup(func(g *model.Group) {
@@ -3154,19 +3156,19 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 		g.IAMIdentifier = approverGroupID
 		g.Role = constants.KeyAdminRole
 	})
-	testutils.CreateTestEntities(ctx, t, r, group)
+	testutils.CreateTestEntities(initiatorCtx, t, r, group)
 
 	// Create key config and key that reference the admin group
 	keyConfig := testutils.NewKeyConfig(func(c *model.KeyConfiguration) {
 		c.AdminGroup = *group
 		c.AdminGroupID = group.ID
 	})
-	testutils.CreateTestEntities(ctx, t, r, keyConfig)
+	testutils.CreateTestEntities(initiatorCtx, t, r, keyConfig)
 
 	key := testutils.NewKey(func(k *model.Key) {
 		k.KeyConfigurationID = keyConfig.ID
 	})
-	testutils.CreateTestEntities(ctx, t, r, key)
+	testutils.CreateTestEntities(initiatorCtx, t, r, key)
 
 	// Create workflow with initiator set explicitly
 	wf := testutils.NewWorkflow(func(w *model.Workflow) {
@@ -3177,13 +3179,27 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 		w.InitiatorID = initiatorUserID
 		w.Tasks = nil
 	})
-	err := r.Create(ctx, wf)
+	err := r.Create(initiatorCtx, wf)
 	require.NoError(t, err)
 
-	_, err = m.AutoAssignApprovers(ctx, wf.ID)
+	_, err = m.AutoAssignApprovers(initiatorCtx, wf.ID)
 	require.NoError(t, err)
 
-	tasks, _, err := m.ListWorkflowTasks(ctx, wf.ID, repo.Pagination{Top: 10, Count: true})
+	// Per the ADD, the initiator task is created lazily only when the workflow
+	// transitions to WAIT_CONFIRMATION, not at auto-assign time.
+	tasks, _, err := m.ListWorkflowTasks(initiatorCtx, wf.ID, repo.Pagination{Top: 10, Count: true})
+	require.NoError(t, err)
+	for i := range tasks {
+		assert.NotEqual(t, model.AssigneeRoleInitiator, tasks[i].AssigneeRole, "INITIATOR task must not exist in WAIT_APPROVAL")
+	}
+
+	// Approve as the approver to advance to WAIT_CONFIRMATION.
+	approverCtx := testutils.InjectBusinessUserDataIntoContext(testutils.CreateCtxWithTenant(tenant), approverUserID, []string{approverGroupID})
+	_, err = m.TransitionWorkflow(approverCtx, wf.ID, workflow.TransitionApprove)
+	require.NoError(t, err)
+
+	// Now the initiator task must exist.
+	tasks, _, err = m.ListWorkflowTasks(initiatorCtx, wf.ID, repo.Pagination{Top: 10, Count: true})
 	require.NoError(t, err)
 	var initiatorTask *model.WorkflowTask
 	for i := range tasks {
@@ -3191,7 +3207,7 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 			initiatorTask = tasks[i]
 		}
 	}
-	require.NotNil(t, initiatorTask, "INITIATOR task row must exist after auto-assign")
+	require.NotNil(t, initiatorTask, "INITIATOR task row must exist after transition to WAIT_CONFIRMATION")
 	assert.Equal(t, initiatorUserID, initiatorTask.UserID)
 	assert.Equal(t, wf.ID, initiatorTask.WorkflowID)
 	assert.False(t, initiatorTask.Approved.Valid, "INITIATOR decision should be unset initially")
@@ -3245,7 +3261,7 @@ func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
 	testutils.CreateTestEntities(initiatorCtx, t, r, keyConfig, key)
 
 	workflowCfg := testutils.NewWorkflowConfig(func(_ *model.WorkflowConfig) {})
-	testutils.WriteWorkflowConfig(initiatorCtx, t, r, workflowCfg)
+	testutils.WriteTenantConfig(initiatorCtx, t, r, workflowCfg)
 
 	// Create and auto-assign a workflow so task rows exist in the view.
 	wf := testutils.NewWorkflow(func(w *model.Workflow) {
@@ -3275,7 +3291,7 @@ func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
 		}
 	})
 
-	t.Run("should include both INITIATOR and APPROVER rows", func(t *testing.T) {
+	t.Run("should include only APPROVER rows in WAIT_APPROVAL", func(t *testing.T) {
 		views, _, err := m.ListWorkflowTaskViews(initiatorCtx, manager.WorkflowFilter{Top: 10})
 		require.NoError(t, err)
 
@@ -3283,7 +3299,8 @@ func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
 		for _, v := range views {
 			roles[v.AssigneeRole] = true
 		}
-		assert.True(t, roles[model.AssigneeRoleInitiator], "INITIATOR row must appear in view")
+		// Per the ADD, the INITIATOR task is not created until WAIT_CONFIRMATION.
+		assert.False(t, roles[model.AssigneeRoleInitiator], "INITIATOR row must not exist in WAIT_APPROVAL")
 		assert.True(t, roles[model.AssigneeRoleApprover], "APPROVER row must appear in view")
 	})
 

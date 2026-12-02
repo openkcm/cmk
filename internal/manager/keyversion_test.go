@@ -29,15 +29,14 @@ func setupKeyVersionManager(t *testing.T) (*manager.KeyVersionManager, repo.Repo
 	r := sql.NewRepository(db)
 
 	svcRegistry := testutils.NewTestPlugins()
-	cfg := config.Config{}
 
 	certManager := manager.NewCertificateManager(
 		ctx, r, svcRegistry,
 		&config.Config{
 			Certificates: config.Certificates{ValidityDays: config.MinCertificateValidityDays},
 		})
-	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil)
-	cmkAuditor := auditor.New(ctx, &cfg)
+	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil)
+	cmkAuditor := &auditor.Auditor{}
 
 	kvm := manager.NewKeyVersionManager(
 		r,

@@ -4,14 +4,17 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/hibiken/asynq"
 	"github.com/openkcm/common-sdk/pkg/commoncfg"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 
 	"github.com/openkcm/cmk/internal/async"
 	"github.com/openkcm/cmk/internal/config"
@@ -126,9 +129,14 @@ func TestAsyncNew(t *testing.T) {
 		validateTLS      bool
 		validateCA       bool
 		aclEnabled       bool
+		expectSentinel   bool
+		expectedMaster   string
+		expectedAddrs    []string
+		telemetryEnabled bool
 	}{
 		{
 			name:             "Valid MTLS configuration",
+			telemetryEnabled: true,
 			taskQueueCfg:     defaultCfg,
 			expectError:      false,
 			expectedAddr:     "localhost:6379",
@@ -200,34 +208,97 @@ func TestAsyncNew(t *testing.T) {
 			validateCA:       true,
 			aclEnabled:       false,
 		},
+		{
+			name: "Valid Sentinel MTLS configuration",
+			taskQueueCfg: func() config.Redis {
+				cfg := defaultCfg
+				cfg.Sentinel = config.Sentinel{
+					Enabled:    true,
+					MasterName: "mymaster",
+					Addresses:  []string{"sentinel-0:26379", "sentinel-1:26379", "sentinel-2:26379"},
+				}
+
+				return cfg
+			}(),
+			expectError:      false,
+			expectedPassword: "password123",
+			expectedUsername: "default",
+			validateTLS:      true,
+			validateCA:       true,
+			aclEnabled:       true,
+			expectSentinel:   true,
+			expectedMaster:   "mymaster",
+			expectedAddrs:    []string{"sentinel-0:26379", "sentinel-1:26379", "sentinel-2:26379"},
+		},
+		{
+			name: "Valid Sentinel insecure configuration",
+			taskQueueCfg: config.Redis{
+				SecretRef: commoncfg.SecretRef{
+					Type: commoncfg.InsecureSecretType,
+				},
+				ACL: config.RedisACL{
+					Enabled: true,
+					Username: commoncfg.SourceRef{
+						Source: commoncfg.EmbeddedSourceValue,
+						Value:  "default",
+					},
+					Password: commoncfg.SourceRef{
+						Source: commoncfg.EmbeddedSourceValue,
+						Value:  "password123",
+					},
+				},
+				Host: commoncfg.SourceRef{
+					Source: commoncfg.EmbeddedSourceValue,
+					Value:  "localhost",
+				},
+				Sentinel: config.Sentinel{
+					Enabled:    true,
+					MasterName: "mymaster",
+					Addresses:  []string{"sentinel-0:26379"},
+				},
+			},
+			expectError:      false,
+			expectedPassword: "password123",
+			expectedUsername: "default",
+			expectSentinel:   true,
+			expectedMaster:   "mymaster",
+			expectedAddrs:    []string{"sentinel-0:26379"},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			app, err := async.New(
-				&config.Config{
-					Scheduler: config.Scheduler{
-						TaskQueue: tt.taskQueueCfg,
+			taskQueueHost, err := commoncfg.LoadValueFromSourceRef(tt.taskQueueCfg.Host)
+			require.NoError(t, err)
+
+			// Verify sentinel/addr config via buildRedisConnOpt directly.
+			connOpt := async.BuildRedisConnOpt(tt.taskQueueCfg, string(taskQueueHost), nil, "", "")
+			if tt.expectSentinel {
+				opt, ok := connOpt.(asynq.RedisFailoverClientOpt)
+				require.True(t, ok)
+				assert.Equal(t, tt.expectedMaster, opt.MasterName)
+				assert.Equal(t, tt.expectedAddrs, opt.SentinelAddrs)
+			} else if tt.expectedAddr != "" {
+				opt, ok := connOpt.(asynq.RedisClientOpt)
+				require.True(t, ok)
+				assert.Equal(t, tt.expectedAddr, opt.Addr)
+			}
+
+			cfg := &config.Config{
+				Scheduler: config.Scheduler{
+					TaskQueue: tt.taskQueueCfg,
+				},
+				Telemetry: commoncfg.Telemetry{
+					Metrics: commoncfg.Metric{
+						Enabled: tt.telemetryEnabled,
 					},
-					Database: config.Database{
-						Host: commoncfg.SourceRef{
-							Source: commoncfg.EmbeddedSourceValue,
-							Value:  "localhost",
-						},
-						User: commoncfg.SourceRef{
-							Source: commoncfg.EmbeddedSourceValue,
-							Value:  "postgres",
-						},
-						Secret: commoncfg.SourceRef{
-							Source: commoncfg.EmbeddedSourceValue,
-							Value:  "secret",
-						},
-						Name: "cmk",
-						Port: "5433",
+					Traces: commoncfg.Trace{
+						Enabled: tt.telemetryEnabled,
 					},
 				},
-			)
-			assert.NotNil(t, app)
+			}
+
+			app, err := async.New(cfg)
 
 			if tt.expectError {
 				assert.Error(t, err)
@@ -235,32 +306,48 @@ func TestAsyncNew(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+			require.NotNil(t, app)
 
-			if tt.expectError {
-				assert.Error(t, err)
-				return
-			}
+			// Verify credentials and TLS from the live redis client options.
+			client, ok := app.GetRedisClient().(*redis.Client)
+			require.True(t, ok)
+			opts := client.Options()
 
-			result := app.GetTaskQueueCfg()
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.expectedAddr, result.Addr)
-			assert.Equal(t, tt.expectedPassword, result.Password)
-			assert.Equal(t, tt.expectedUsername, result.Username)
+			assert.Equal(t, tt.expectedUsername, opts.Username)
+			assert.Equal(t, tt.expectedPassword, opts.Password)
 
 			if tt.taskQueueCfg.SecretRef.Type == commoncfg.MTLSSecretType {
-				require.NotNil(t, result.TLSConfig)
-				assert.Len(t, result.TLSConfig.Certificates, 1)
-				assert.Equal(t, uint16(tls.VersionTLS12), result.TLSConfig.MinVersion)
+				require.NotNil(t, opts.TLSConfig)
+				assert.Len(t, opts.TLSConfig.Certificates, 1)
+				assert.Equal(t, uint16(tls.VersionTLS12), opts.TLSConfig.MinVersion)
 
 				ca := tt.taskQueueCfg.SecretRef.MTLS.ServerCA
-
 				if ca != nil && ca.Source != "" {
-					assert.NotNil(t, result.TLSConfig.RootCAs)
+					assert.NotNil(t, opts.TLSConfig.RootCAs)
 				}
 			}
 		})
 	}
+}
+
+func TestAsyncNewMetricsError(t *testing.T) {
+	instrumentErr := errors.New("instrumentation failed") //nolint:err113
+	provider := &testutils.FailingMeterProvider{Err: instrumentErr}
+	originalProvider := otel.GetMeterProvider()
+	t.Cleanup(func() { otel.SetMeterProvider(originalProvider) })
+	otel.SetMeterProvider(provider)
+
+	cfg := &config.Config{
+		Scheduler: config.Scheduler{
+			TaskQueue: defaultRedisConfig(testutils.CreateTLSFiles(t)),
+		},
+	}
+	cfg.Telemetry.Metrics.Enabled = true
+
+	app, err := async.New(cfg)
+	assert.ErrorIs(t, err, instrumentErr)
+	assert.Nil(t, app)
+	assert.True(t, provider.Called.Load(), "metric creation must fail during async initialization")
 }
 
 func TestGetFanOutOpts(t *testing.T) {

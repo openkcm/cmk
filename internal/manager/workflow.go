@@ -245,11 +245,11 @@ func (w *WorkflowManager) GetWorkflows(
 		return nil, 0, err
 	}
 
-	// Sort by created date descending by default
-	query = query.Order(repo.OrderField{
-		Field:     repo.CreatedField,
-		Direction: repo.Desc,
-	})
+	if err := applyOrderOrDefault(params, query, func(q *repo.Query) {
+		q.Order(repo.OrderField{Field: repo.CreatedField, Direction: repo.Desc})
+	}); err != nil {
+		return nil, 0, err
+	}
 
 	return w.getWorkflows(ctx, params.GetPagination(), query)
 }
@@ -267,25 +267,33 @@ func (w *WorkflowManager) CheckWorkflow(
 	ctx context.Context,
 	workflow *model.Workflow,
 ) (WorkflowStatus, error) {
+	// Fetch workflow config and related key configurations, both will be reused in subsequent checks
 	workflowConfig, err := w.WorkflowConfig(ctx)
 	if err != nil {
 		return WorkflowStatus{}, err
 	}
 
-	enabled := workflowConfig.Enabled
+	keyConfigs, err := w.getKeyConfigurationsFromArtifact(ctx, workflow)
+	if err != nil {
+		if errors.Is(err, ErrKeyConfigurationNotAllowed) || errors.Is(err, repo.ErrNotFound) {
+			return WorkflowStatus{}, errs.Wrap(ErrCheckWorkflow, ErrWorkflowCreationNotAllowed)
+		}
+		return WorkflowStatus{}, errs.Wrap(ErrCheckWorkflow, err)
+	}
 
+	// Key config access was already implicitly validated by getKeyConfigurationsFromArtifact above
+	// Now we need to do role-based permission check
 	allowed, err := w.checkPermissionToCreateWorkflow(ctx, workflow)
 	if err != nil {
 		return WorkflowStatus{}, errs.Wrap(ErrCheckWorkflow, err)
 	}
 
 	if !allowed {
-		return WorkflowStatus{},
-			errs.Wrap(ErrCheckWorkflow, ErrWorkflowCreationNotAllowed)
+		return WorkflowStatus{}, errs.Wrap(ErrCheckWorkflow, ErrWorkflowCreationNotAllowed)
 	}
 
-	// After this point user is authorised, we can reveal information
-	status, err := w.checkWorkflow(ctx, workflow, enabled)
+	// User is allowed to create workflow, now check if workflow can be created
+	status, err := w.checkWorkflow(ctx, workflow, workflowConfig.Enabled, workflowConfig.RequiredApprovals, keyConfigs)
 	return transformCheckWorkflowError(status, err)
 }
 
@@ -296,8 +304,8 @@ func (w *WorkflowManager) CreateWorkflow(
 	workflow.State = model.WorkflowStateInitial
 
 	// Capture minimum approvals from current tenant configuration as a snapshot
-	minimumApprovals := w.getMinimumApprovals(ctx)
-	workflow.MinimumApprovalCount = minimumApprovals
+	requiredApprovals := w.getMinimumApprovals(ctx)
+	workflow.MinimumApprovalCount = requiredApprovals
 
 	status, err := w.CheckWorkflow(ctx, workflow)
 	if err != nil {
@@ -459,7 +467,7 @@ func (w *WorkflowManager) AutoAssignApprovers(
 		return nil, err
 	}
 
-	err = w.addApproversAndGroupAssociations(ctx, workflow.InitiatorID, workflow, approvers, groups)
+	err = w.addDBAssociations(ctx, workflow.InitiatorID, workflow, approvers, groups, keyConfigs)
 	if err != nil {
 		return nil, errs.Wrap(ErrAddApproversDB, err)
 	}
@@ -704,6 +712,7 @@ func (w *WorkflowManager) CleanupTerminalWorkflows(ctx context.Context) error {
 		query,
 		repo.DefaultLimit,
 		repo.BatchProcessOptions{DeleteMode: true},
+		nil,
 		func(workflows []*model.Workflow) error {
 			if len(workflows) == 0 {
 				return nil
@@ -803,14 +812,9 @@ func (w *WorkflowManager) getApproverGroupsFromLegacyField(
 func (w *WorkflowManager) validateApproverCount(
 	ctx context.Context,
 	workflow *model.Workflow,
-	minimumApprovals int,
+	requiredApprovals int,
+	keyConfigs []*model.KeyConfiguration,
 ) (bool, error) {
-	// Get key configurations from the workflow artifact
-	keyConfigs, err := w.getKeyConfigurationsFromArtifact(ctx, workflow)
-	if err != nil {
-		return false, errs.Wrap(ErrCheckWorkflow, err)
-	}
-
 	approvers, _, err := w.getApproversAndGroupsFromKeyConfigs(ctx, workflow, keyConfigs)
 	if err != nil {
 		return false, errs.Wrap(ErrCheckWorkflow, err)
@@ -819,8 +823,8 @@ func (w *WorkflowManager) validateApproverCount(
 	eligibleCount := len(approvers)
 
 	// Validate sufficient approvers exist
-	if eligibleCount < minimumApprovals {
-		return false, wf.NewInsufficientApproversError(minimumApprovals, eligibleCount)
+	if eligibleCount < requiredApprovals {
+		return false, wf.NewInsufficientApproversError(requiredApprovals, eligibleCount)
 	}
 
 	return true, nil
@@ -993,9 +997,12 @@ func transformCheckWorkflowError(status WorkflowStatus, err error) (WorkflowStat
 }
 
 //nolint:funlen
-func (w *WorkflowManager) checkWorkflow(ctx context.Context,
+func (w *WorkflowManager) checkWorkflow(
+	ctx context.Context,
 	workflow *model.Workflow,
 	enabled bool,
+	requiredApprovals int,
+	keyConfigs []*model.KeyConfiguration,
 ) (WorkflowStatus, error) {
 	// If workflow is disabled, all others are false
 	if !enabled {
@@ -1004,6 +1011,7 @@ func (w *WorkflowManager) checkWorkflow(ctx context.Context,
 		}, nil
 	}
 
+	// Check if type of workflow is supported
 	isSupported := w.isSupportedWorkflow(workflow)
 	if !isSupported {
 		return WorkflowStatus{
@@ -1013,7 +1021,8 @@ func (w *WorkflowManager) checkWorkflow(ctx context.Context,
 		}, ErrUnsuportedWorkflow
 	}
 
-	isValid, err := w.validateWorkflow(ctx, workflow)
+	// Validate workflow based on business rules
+	isValid, err := w.validateWorkflow(ctx, workflow, keyConfigs)
 	if err != nil {
 		return WorkflowStatus{
 			Enabled:   enabled,
@@ -1043,9 +1052,7 @@ func (w *WorkflowManager) checkWorkflow(ctx context.Context,
 		}, nil
 	}
 
-	// Validate approver count
-	minimumApprovals := w.getMinimumApprovals(ctx)
-	canCreate, errDetails := w.validateApproverCount(ctx, workflow, minimumApprovals)
+	canCreate, errDetails := w.validateApproverCount(ctx, workflow, requiredApprovals, keyConfigs)
 	if errDetails != nil && !errors.Is(errDetails, wf.ErrWorkflowGroupNotSufficientMembers) {
 		return WorkflowStatus{
 			Enabled:   enabled,
@@ -1092,13 +1099,9 @@ func (w *WorkflowManager) isSupportedWorkflow(workflow *model.Workflow) bool {
 }
 
 //nolint:cyclop,gocognit,funlen
-func (w *WorkflowManager) validateWorkflow(ctx context.Context, workflow *model.Workflow) (bool, error) {
-	// Always returns at least one key configuration
-	keyConfigs, err := w.getKeyConfigurationsFromArtifact(ctx, workflow)
-	if err != nil {
-		return false, err
-	}
-
+func (w *WorkflowManager) validateWorkflow(
+	ctx context.Context, workflow *model.Workflow, keyConfigs []*model.KeyConfiguration,
+) (bool, error) {
 	switch {
 	case w.isSystemConnect(workflow):
 		for _, kc := range keyConfigs {
@@ -1383,19 +1386,19 @@ func (w *WorkflowManager) getWorkflowLifecycleWithEligibility(
 ) (*wf.Lifecycle, error) {
 	// Use workflow's persisted MinimumApprovalCount if set (snapshot at creation time)
 	// Otherwise fallback to current tenant config for backward compatibility with old workflows
-	minimumApprovals := workflow.MinimumApprovalCount
-	if minimumApprovals == 0 {
+	requiredApprovals := workflow.MinimumApprovalCount
+	if requiredApprovals == 0 {
 		// Fallback for workflows created before this field existed
 		workflowConfig, err := w.WorkflowConfig(ctx)
 		if err != nil {
 			return nil, oops.Join(ErrGetWorkflowConfig, err)
 		}
-		minimumApprovals = workflowConfig.MinimumApprovals
+		requiredApprovals = workflowConfig.RequiredApprovals
 	}
 
 	workflowLifecycle := wf.NewLifecycle(
 		workflow, w.keyManager, w.keyConfigurationManager, w.systemManager, w.repo, userID,
-		minimumApprovals,
+		requiredApprovals,
 	)
 
 	// Set eligible approver IDs if provided (for accurate vote counting)
@@ -1404,16 +1407,17 @@ func (w *WorkflowManager) getWorkflowLifecycleWithEligibility(
 	return workflowLifecycle, nil
 }
 
-// addApproversAndGroupAssociations adds the specified approvers to the workflow
-// and associates the approver groups with the workflow.
+// addDBAssociations adds the specified approvers to the workflow,
+// associates the approver groups with the workflow, and records the related key configurations.
 // Then, it transitions the workflow to the next state.
 // This is wrapped in a transaction to ensure that DB state is consistent
-func (w *WorkflowManager) addApproversAndGroupAssociations(
+func (w *WorkflowManager) addDBAssociations(
 	ctx context.Context,
 	userID string,
 	workflow *model.Workflow,
 	approvers []*model.WorkflowApprover,
 	groups []*model.Group,
+	keyConfigs []*model.KeyConfiguration,
 ) error {
 	err := w.repo.Transaction(ctx, func(ctx context.Context) error {
 		workflowLifecycle, err := w.getWorkflowLifecycle(ctx, workflow, userID)
@@ -1431,17 +1435,14 @@ func (w *WorkflowManager) addApproversAndGroupAssociations(
 			}
 		}
 
-		if err := w.ensureInitiatorTask(ctx, workflow.ID, userID); err != nil {
-			return errs.Wrap(ErrAddApproversDB, err)
+		for _, g := range groups {
+			if err := w.addApproverGroup(ctx, workflow.ID, g.ID); err != nil {
+				return err
+			}
 		}
 
-		for _, g := range groups {
-			err := w.repo.Set(ctx, model.WorkflowApproverGroup{
-				ID:         uuid.New(),
-				WorkflowID: workflow.ID,
-				GroupID:    g.ID,
-			}, *repo.NewQuery())
-			if err != nil {
+		for _, kc := range keyConfigs {
+			if err := w.addKeyConfiguration(ctx, workflow.ID, kc.ID); err != nil {
 				return err
 			}
 		}
@@ -1461,6 +1462,22 @@ func (w *WorkflowManager) addApproversAndGroupAssociations(
 	return nil
 }
 
+func (w *WorkflowManager) addApproverGroup(ctx context.Context, workflowID, groupID uuid.UUID) error {
+	return w.repo.Set(ctx, model.WorkflowApproverGroup{
+		ID:         uuid.New(),
+		WorkflowID: workflowID,
+		GroupID:    groupID,
+	}, *repo.NewQuery())
+}
+
+func (w *WorkflowManager) addKeyConfiguration(ctx context.Context, workflowID, keyConfigID uuid.UUID) error {
+	return w.repo.Set(ctx, model.WorkflowKeyConfiguration{
+		ID:                 uuid.New(),
+		WorkflowID:         workflowID,
+		KeyConfigurationID: keyConfigID,
+	}, *repo.NewQuery())
+}
+
 func (w *WorkflowManager) checkOngoingWorkflowForArtifact(
 	ctx context.Context,
 	workflow *model.Workflow,
@@ -1478,11 +1495,6 @@ func (w *WorkflowManager) checkOngoingWorkflowForArtifact(
 	return count > 0, nil
 }
 
-// updateApproverDecisionAndApplyTransition updates the approver
-// decision and applies the transition to the wf.
-// This is wrapped in a transaction to ensure that DB state is
-// consistent in case of errors.
-//
 //nolint:cyclop
 func (w *WorkflowManager) applyTransition(
 	ctx context.Context,
@@ -1493,7 +1505,6 @@ func (w *WorkflowManager) applyTransition(
 	var capturedEligibleApproverIDs map[string]bool
 
 	err := w.repo.Transaction(ctx, func(ctx context.Context) error {
-		// For approve/reject transitions, fetch eligible approvers BEFORE creating lifecycle
 		eligibleApproverIDs := w.fetchEligibilityForVote(ctx, workflow, transition)
 		capturedEligibleApproverIDs = eligibleApproverIDs
 
@@ -1502,49 +1513,44 @@ func (w *WorkflowManager) applyTransition(
 			return err
 		}
 
-		// For approve/reject transitions, fetch approver and check eligibility once
 		var approver *model.WorkflowApprover
-		if transition == wf.TransitionApprove || transition == wf.TransitionReject {
-			var err error
+		switch transition {
+		case wf.TransitionApprove, wf.TransitionReject:
 			approver, err = w.fetchAndValidateApprover(ctx, workflow, userID)
 			if err != nil {
 				return err
 			}
-		}
-
-		if transition == wf.TransitionConfirm {
-			var err error
+		case wf.TransitionConfirm:
 			approver, err = w.fetchInitiatorTask(ctx, workflow.ID, userID)
 			if err != nil && !errors.Is(err, repo.ErrNotFound) {
 				return errs.Wrap(ErrCheckWorkflowEligibility, err)
 			}
+		default:
+			// no approver needed for Create, Revoke, Expire, Execute, Fail
 		}
 
-		// Update decision in database based on transition type
-		txErr := w.recordTransitionInDB(ctx, transition, approver)
-		if txErr != nil {
+		if txErr := w.recordTransitionInDB(ctx, transition, approver); txErr != nil {
 			return txErr
 		}
 
-		// Apply the transition - the state machine now uses eligibility-filtered approvers
-		transitionErr := workflowLifecycle.ValidateAndApplyTransition(ctx, transition)
-		if transitionErr != nil {
+		if transitionErr := workflowLifecycle.ValidateAndApplyTransition(ctx, transition); transitionErr != nil {
 			return errs.Wrap(ErrApplyTransition, transitionErr)
 		}
 
-		err = w.HandleTerminalWorkflow(ctx, workflow)
-		if err != nil {
-			return err
+		// Create the initiator task lazily when the workflow enters WAIT_CONFIRMATION.
+		if workflow.State == model.WorkflowStateWaitConfirmation {
+			if err := w.ensureInitiatorTask(ctx, workflow.ID, workflow.InitiatorID); err != nil {
+				return errs.Wrap(ErrApplyTransition, err)
+			}
 		}
 
-		// After vote, check if we should auto-reject due to mathematical impossibility
-		w.attemptAutoReject(ctx, workflow, transition, capturedEligibleApproverIDs)
-
-		return nil
+		return w.HandleTerminalWorkflow(ctx, workflow)
 	})
 	if err != nil {
 		return errs.Wrap(ErrInDBTransaction, err)
 	}
+
+	w.attemptAutoReject(ctx, workflow, transition, capturedEligibleApproverIDs)
 
 	return nil
 }
@@ -1755,15 +1761,6 @@ func (w *WorkflowManager) checkPermissionToCreateWorkflow(
 ) (bool, error) {
 	switch workflow.ArtifactType {
 	case model.WorkflowArtifactTypeKeyConfiguration, model.WorkflowArtifactTypeSystem, model.WorkflowArtifactTypeKey:
-		_, err := w.getKeyConfigurationsFromArtifact(ctx, workflow)
-		if errors.Is(err, ErrKeyConfigurationNotAllowed) || errors.Is(err, repo.ErrNotFound) {
-			return false, nil
-		}
-
-		if err != nil {
-			return false, err
-		}
-
 		userinfo, err := w.userManager.GetBusinessUserInfo(ctx)
 		if err != nil {
 			return false, err
@@ -1787,7 +1784,7 @@ func (w *WorkflowManager) getKeyConfigurationsFromArtifact(
 
 	switch workflow.ArtifactType {
 	case model.WorkflowArtifactTypeKeyConfiguration:
-		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, workflow.ArtifactID)
+		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, workflow.ArtifactID, false)
 		if err != nil {
 			return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 		}
@@ -1831,7 +1828,7 @@ func (w *WorkflowManager) getKeyConfigFromSystem(
 			return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 		}
 
-		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, *system.KeyConfigurationID)
+		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, *system.KeyConfigurationID, false)
 		if err != nil {
 			return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 		}
@@ -1850,7 +1847,7 @@ func (w *WorkflowManager) getKeyConfigFromSystem(
 				fmt.Sprintf("invalid key configuration ID in workflow parameters: %v", err))
 		}
 
-		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, keyConfigID)
+		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, keyConfigID, false)
 		if err != nil {
 			return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 		}
@@ -1867,12 +1864,13 @@ func (w *WorkflowManager) getKeyConfigFromKey(
 	ctx context.Context,
 	workflow *model.Workflow,
 ) (*model.KeyConfiguration, error) {
-	key, err := w.keyManager.Get(ctx, workflow.ArtifactID)
+	key := &model.Key{ID: workflow.ArtifactID}
+	_, err := w.repo.First(ctx, key, *repo.NewQuery())
 	if err != nil {
 		return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 	}
 
-	keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, key.KeyConfigurationID)
+	keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, key.KeyConfigurationID, false)
 	if err != nil {
 		return nil, errs.Wrap(ErrGetKeyConfigFromArtifact, err)
 	}
@@ -1958,12 +1956,12 @@ func (w *WorkflowManager) getApproversAndGroupsFromKeyConfigs(
 func (w *WorkflowManager) getMinimumApprovals(ctx context.Context) int {
 	config, err := w.tenantConfigManager.GetWorkflowConfig(ctx)
 	if err != nil || config == nil {
-		return constants.DefaultMinimumApprovalCount // 2
+		return constants.MinAllowedApprovals // 2
 	}
-	if config.MinimumApprovals > 0 {
-		return config.MinimumApprovals
+	if config.MinAllowedApprovals > 0 {
+		return config.MinAllowedApprovals
 	}
-	return constants.DefaultMinimumApprovalCount
+	return constants.MinAllowedApprovals
 }
 
 // queryGroupMembersFromIAM queries IAM to get all current members across multiple groups.
@@ -2164,7 +2162,7 @@ func (w *WorkflowManager) populateArtifact(
 		workflow.ArtifactName = new(key.Name)
 
 	case model.WorkflowArtifactTypeKeyConfiguration:
-		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, workflow.ArtifactID)
+		keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, workflow.ArtifactID, false)
 		if err != nil {
 			return err
 		}
@@ -2217,7 +2215,7 @@ func (w *WorkflowManager) populateParametersResource(
 				return err
 			}
 
-			keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, keyConfigID)
+			keyConfig, err := w.keyConfigurationManager.GetKeyConfigurationByID(ctx, keyConfigID, false)
 			if err != nil {
 				return err
 			}
@@ -2237,7 +2235,7 @@ func (w *WorkflowManager) populateParametersResource(
 func (w *WorkflowManager) getWorkflowSystemArtifactName(system *model.System) *string {
 	var nameFromProperties *string
 	// Look for any optional properties that has displayName "Name"
-	for propertyName, definition := range w.systemManager.ContextModelsCfg.OptionalProperties {
+	for propertyName, definition := range w.systemManager.ContextSystemModel.OptionalProperties {
 		if strings.ToUpper(definition.DisplayName) == WorkflowSystemArtifactPropertyKey {
 			if val, ok := system.Properties[propertyName]; ok {
 				nameFromProperties = new(val)

@@ -161,7 +161,7 @@ func registerTasks(
 		return errs.Wrapf(err, "failed to create event factory")
 	}
 
-	f, err := clients.NewFactory(cfg.Services)
+	f, err := clients.NewFactory(cfg)
 	if err != nil {
 		return err
 	}
@@ -173,8 +173,15 @@ func registerTasks(
 	cmkAuditor := auditor.New(ctx, cfg)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 	certManager := manager.NewCertificateManager(ctx, authzRepo, svcRegistry, cfg)
+	ff := manager.NewFeatureFlags(cfg, svcRegistry, cmkflags.NewClient())
 	tenantConfigManager := manager.NewTenantConfigManager(
-		authzRepo, svcRegistry, cfg, certManager, cmkflags.NewClient())
+		authzRepo,
+		svcRegistry,
+		cfg,
+		certManager,
+		ff,
+		nil,
+	)
 	tagManager := manager.NewTagManager(authzRepo)
 	keyConfigManager := manager.NewKeyConfigManager(
 		authzRepo,
@@ -197,6 +204,7 @@ func registerTasks(
 		cmkAuditor,
 		cron.Client(),
 		cfg,
+		ff,
 	)
 	systemManager := manager.NewSystemManager(
 		ctx,
@@ -208,6 +216,7 @@ func registerTasks(
 		cfg,
 		keyConfigManager,
 		userManager,
+		tenantConfigManager,
 	)
 	groupManager := manager.NewGroupManager(authzRepo, svcRegistry, userManager)
 	workflowManager := manager.NewWorkflowManager(

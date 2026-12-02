@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/openkcm/common-sdk/pkg/commoncfg"
@@ -13,11 +14,12 @@ import (
 )
 
 var (
-	ErrConfigurationValuesError        = errors.New("configuration value error")
-	ErrCertificateValidityOutsideRange = errors.New("certificate validity must not be outside 7 to 30 days")
-	ErrNonDefinedTaskType              = errors.New("task type is unknown")
-	ErrRepeatedTaskType                = errors.New("task type is specified more than once")
-	ErrCNPrefixLength                  = errors.New("certificate common name prefix cannot exceed 24 characters")
+	ErrConfigurationValuesError          = errors.New("configuration value error")
+	ErrCertificateValidityOutsideRange   = errors.New("certificate validity must not be outside 7 to 30 days")
+	ErrRotationThresholdNotBelowValidity = errors.New("certificate rotation threshold must be less than validity")
+	ErrNonDefinedTaskType                = errors.New("task type is unknown")
+	ErrRepeatedTaskType                  = errors.New("task type is specified more than once")
+	ErrCNPrefixLength                    = errors.New("certificate common name prefix cannot exceed 24 characters")
 
 	ErrAMQPEmptyURL      = errors.New("AMQP URL must be specified")
 	ErrAMQPEmptyTarget   = errors.New("AMQP target must be specified")
@@ -56,6 +58,7 @@ type Config struct {
 	Workflow     Workflow     `yaml:"workflow"`
 	Keys         Keys         `yaml:"keys"`
 	Tenant       Tenant       `yaml:"tenant"`
+	Notification Notification `yaml:"notification"`
 }
 
 type ContextModels struct {
@@ -147,6 +150,10 @@ func (c *Certificates) Validate() error {
 		return ErrCertificateValidityOutsideRange
 	}
 
+	if c.RotationThresholdDays >= c.ValidityDays {
+		return ErrRotationThresholdNotBelowValidity
+	}
+
 	return nil
 }
 
@@ -158,6 +165,10 @@ type Scheduler struct {
 }
 
 func (s *Scheduler) Validate() error {
+	if err := s.TaskQueue.Sentinel.validate(); err != nil {
+		return err
+	}
+
 	checkedTasks := make(map[string]struct{}, len(s.Tasks))
 	for _, task := range s.Tasks {
 		_, found := PeriodicTasks[task.TaskType]
@@ -201,7 +212,31 @@ type Redis struct {
 	Host      commoncfg.SourceRef `yaml:"host"`
 	Port      string              `yaml:"port"`
 	ACL       RedisACL            `yaml:"acl"`
+	Sentinel  Sentinel            `yaml:"sentinel"`
 	SecretRef commoncfg.SecretRef
+}
+
+// Sentinel holds Redis Sentinel client config for high-availability connections.
+type Sentinel struct {
+	Enabled    bool     `yaml:"enabled"`
+	MasterName string   `yaml:"masterName"`
+	Addresses  []string `yaml:"addresses"`
+}
+
+func (s Sentinel) validate() error {
+	if !s.Enabled {
+		return nil
+	}
+
+	if s.MasterName == "" {
+		return ErrSentinelMasterNameEmpty
+	}
+
+	if len(s.Addresses) == 0 {
+		return ErrSentinelNoAddresses
+	}
+
+	return nil
 }
 
 type RedisACL struct {
@@ -249,11 +284,48 @@ type System struct {
 	OptionalProperties map[string]SystemProperty `yaml:",inline" mapstructure:",remain"`
 }
 
+func (s System) SearchableOptions() map[string]SystemProperty {
+	options := map[string]SystemProperty{}
+
+	for key, property := range map[string]SystemProperty{
+		"identifier": s.Identifier,
+		"region":     s.Region,
+		"type":       s.Type,
+	} {
+		if property.Searchable {
+			options[key] = property
+		}
+	}
+
+	for key, property := range s.OptionalProperties {
+		if property.Searchable {
+			options[key] = property
+		}
+	}
+
+	return options
+}
+
+func (s System) AllowsType(systemType string) bool {
+	if systemType == "" {
+		return false
+	}
+	types := s.Type.Enum
+	for _, allowed := range types {
+		if strings.EqualFold(systemType, allowed) {
+			return true
+		}
+	}
+	return false
+}
+
 type SystemProperty struct {
-	DisplayName string `yaml:"displayName" mapstructure:"displayName"`
-	Internal    bool   `yaml:"internal" mapstructure:"internal"`
-	Optional    bool   `yaml:"optional" mapstructure:"optional"`
-	Default     any    `yaml:"default" mapstructure:"default"`
+	DisplayName string   `yaml:"displayName" mapstructure:"displayName"`
+	Internal    bool     `yaml:"internal" mapstructure:"internal"`
+	Searchable  bool     `yaml:"searchable" mapstructure:"searchable"`
+	Optional    bool     `yaml:"optional" mapstructure:"optional"`
+	Default     any      `yaml:"default" mapstructure:"default"`
+	Enum        []string `yaml:"enum,omitempty" mapstructure:"enum"`
 }
 
 // Services holds services config
@@ -264,15 +336,20 @@ type Services struct {
 
 // HTTPServer holds http server config
 type HTTPServer struct {
-	Address         string        `yaml:"address" default:":8080"`
-	ShutdownTimeout time.Duration `yaml:"shutdownTimeout" default:"5s"`
-	SwaggerEnabled  bool          `yaml:"swaggerEnabled" default:"false"`
+	Address           string        `yaml:"address" default:":8080"`
+	ShutdownTimeout   time.Duration `yaml:"shutdownTimeout" default:"5s"`
+	ReadHeaderTimeout time.Duration `yaml:"readHeaderTimeout" default:"5s"`
+	ReadTimeout       time.Duration `yaml:"readTimeout" default:"10s"`
+	WriteTimeout      time.Duration `yaml:"writeTimeout" default:"20s"`
+	IdleTimeout       time.Duration `yaml:"idleTimeout" default:"120s"`
+	SwaggerEnabled    bool          `yaml:"swaggerEnabled" default:"false"`
 }
 
 type TenantManager struct {
-	SecretRef          commoncfg.SecretRef `yaml:"secretRef"`
-	AMQP               AMQP                `yaml:"amqp"`
-	TerminationTimeout time.Duration       `yaml:"terminationTimeout" default:"48h"`
+	Signing            TenantManagerSigning `yaml:"signing"`
+	SecretRef          commoncfg.SecretRef  `yaml:"secretRef"`
+	AMQP               AMQP                 `yaml:"amqp"`
+	TerminationTimeout time.Duration        `yaml:"terminationTimeout" default:"48h"`
 }
 
 // Validate checks the TenantManager configuration values
@@ -290,9 +367,10 @@ func (t *TenantManager) Validate() error {
 }
 
 type EventProcessor struct {
-	SecretRef         commoncfg.SecretRef `yaml:"secretRef"`
-	Targets           []Target            `yaml:"targets"`
-	MaxReconcileCount uint64              `yaml:"maxReconcileCount"`
+	Signing           EventProcessorSigning `yaml:"signing"`
+	SecretRef         commoncfg.SecretRef   `yaml:"secretRef"`
+	Targets           []Target              `yaml:"targets"`
+	MaxReconcileCount uint64                `yaml:"maxReconcileCount"`
 }
 
 // Validate checks the EventProcessor configuration values
@@ -314,8 +392,9 @@ func (e *EventProcessor) Validate() error {
 }
 
 type Target struct {
-	Region string `yaml:"region"`
-	AMQP   AMQP   `yaml:"amqp"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+	Region      string       `yaml:"region"`
+	AMQP        AMQP         `yaml:"amqp"`
 }
 
 func (t *Target) validate() error {
@@ -330,6 +409,23 @@ type AMQP struct {
 	URL    string `yaml:"url"`
 	Target string `yaml:"target"`
 	Source string `yaml:"source"`
+}
+
+type MessageKey struct {
+	Issuer string              `yaml:"issuer"`
+	KeyID  string              `yaml:"keyId"`
+	Key    commoncfg.SourceRef `yaml:"key"`
+}
+
+type TenantManagerSigning struct {
+	Enabled     bool         `yaml:"enabled"`
+	SigningKey  MessageKey   `yaml:"signingKey"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+}
+
+type EventProcessorSigning struct {
+	Enabled    bool       `yaml:"enabled"`
+	SigningKey MessageKey `yaml:"signingKey"`
 }
 
 func (a *AMQP) validate() error {
@@ -375,8 +471,8 @@ type KeystoreConfigValue struct {
 }
 
 type Region struct {
-	Name          string `json:"name" yaml:"name"`
-	TechnicalName string `json:"technicalName" yaml:"technicalName"`
+	Name          string `json:"name" yaml:"name" flatten:"name"`
+	TechnicalName string `json:"technicalName" yaml:"technicalName" flatten:"technicalName"`
 }
 
 type KeystorePool struct {
@@ -391,11 +487,24 @@ type Landscape struct {
 	Region    string `yaml:"region"`
 }
 
+// Notification holds configurable branding and text for email notifications.
+// deployments override them via Helm values.
+type Notification struct {
+	// ServiceName is the display name of the service, e.g. "Key Management Service".
+	ServiceName string `yaml:"serviceName" default:"Key Management Service"`
+	// PortalName is the name of the management UI, e.g. "CMK Portal".
+	PortalName string `yaml:"portalName" default:"CMK Portal"`
+	// SignOff is the signature used in the email footer, e.g. "Your Key Management Service Team".
+	SignOff string `yaml:"signOff" default:"Your Key Management Service Team"`
+	// SecurityText is an optional HTML snippet rendered as a security warning block.
+	// Leave empty to omit the block. Use HTML formatting for emphasis (bold, underline, colour).
+	SecurityText string `yaml:"securityText"`
+}
+
 type Workflow struct {
-	DefaultMinimumApprovals    int `yaml:"defaultMinimumApprovals"`
+	DefaultRequiredApprovals   int `yaml:"defaultRequiredApprovals"`
 	DefaultRetentionPeriodDays int `yaml:"defaultRetentionPeriodDays"`
 	DefaultExpiryPeriodDays    int `yaml:"defaultExpiryPeriodDays"`
-	DefaultMaxExpiryPeriodDays int `yaml:"defaultMaxExpiryPeriodDays"`
 }
 
 type Keys struct {

@@ -3,32 +3,54 @@ package cmk
 import (
 	"context"
 
+	"github.com/open-feature/go-sdk/openfeature"
+
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
 	"github.com/openkcm/cmk/internal/api/cmk/transform/clientcertificates"
 	"github.com/openkcm/cmk/internal/api/cmk/transform/keyconfiguration"
 	"github.com/openkcm/cmk/internal/apierrors"
-	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/errs"
+	"github.com/openkcm/cmk/internal/featureflags"
 	"github.com/openkcm/cmk/internal/manager"
 	"github.com/openkcm/cmk/internal/repo"
 	cmkcontext "github.com/openkcm/cmk/utils/context"
-	"github.com/openkcm/cmk/utils/ptr"
+	"github.com/openkcm/cmk/utils/odata"
 )
+
+var getKeyConfigsOrderSchema = odata.OrderToRepoMap{
+	"name":      {DBName: repo.NameField},
+	"createdAt": {DBName: repo.CreatedField},
+	"createdBy": {DBName: repo.CreatorIDField},
+}
+
+const flagKeyConfigExtendedMetadata = "key_config_extended_metadata"
 
 // GetKeyConfigurations returns the key configurations
 func (c *APIController) GetKeyConfigurations(
 	ctx context.Context,
 	r cmkapi.GetKeyConfigurationsRequestObject,
 ) (cmkapi.GetKeyConfigurationsResponseObject, error) {
-	pagination := repo.Pagination{
-		Skip:  ptr.GetPtrOrDefault(r.Params.Skip, constants.DefaultSkip),
-		Top:   ptr.GetPtrOrDefault(r.Params.Top, constants.DefaultTop),
-		Count: ptr.GetSafeDeref(r.Params.Count),
-	}
-
 	expand := r.Params.ExpandGroup != nil && *r.Params.ExpandGroup
 
-	filter := manager.KeyConfigFilter{Pagination: pagination, Expand: expand}
+	extendedMetadata := true
+	if featureflags.Configured(c.flags, c.config.FeatureFlags) {
+		extendedMetadata, _ = c.flags.BooleanValue(ctx, flagKeyConfigExtendedMetadata, true, openfeature.EvaluationContext{})
+	}
+
+	params := odata.New(
+		odata.WithPagination(r.Params.Skip, r.Params.Top, r.Params.Count),
+		odata.WithOrder(r.Params.Orderby, getKeyConfigsOrderSchema),
+	)
+	if _, _, err := params.GetOrder(); err != nil {
+		return nil, errs.Wrap(apierrors.ErrBadOdataOrderby, err)
+	}
+
+	filter := manager.KeyConfigFilter{
+		Pagination:       params.GetPagination(),
+		Expand:           expand,
+		ExtendedMetadata: extendedMetadata,
+		Params:           params,
+	}
 
 	keyConfigs, total, err := c.Manager.KeyConfig.GetKeyConfigurations(ctx, filter)
 	if err != nil {
@@ -55,7 +77,7 @@ func (c *APIController) GetKeyConfigurations(
 		Value: values,
 	}
 
-	if pagination.Count {
+	if params.GetPagination().Count {
 		response.Count = new(total)
 	}
 
@@ -114,7 +136,7 @@ func (c *APIController) GetKeyConfigurationByID(
 	ctx context.Context,
 	request cmkapi.GetKeyConfigurationByIDRequestObject,
 ) (cmkapi.GetKeyConfigurationByIDResponseObject, error) {
-	keyConfig, err := c.Manager.KeyConfig.GetKeyConfigurationByID(ctx, request.KeyConfigurationID)
+	keyConfig, err := c.Manager.KeyConfig.GetKeyConfigurationByID(ctx, request.KeyConfigurationID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +167,7 @@ func (c *APIController) UpdateKeyConfigurationByID(
 		}
 
 		if required {
-			kc, err := c.Manager.KeyConfig.GetKeyConfigurationByID(ctx, request.KeyConfigurationID)
+			kc, err := c.Manager.KeyConfig.GetKeyConfigurationByID(ctx, request.KeyConfigurationID, false)
 			if err != nil {
 				return nil, err
 			}
@@ -175,6 +197,16 @@ func (c *APIController) GetKeyConfigurationCertificates(
 	ctx context.Context,
 	_ cmkapi.GetKeyConfigurationCertificatesRequestObject,
 ) (cmkapi.GetKeyConfigurationCertificatesResponseObject, error) {
+	// When cert-based HYOK auth is disabled, skip fetching certificates and return empty lists with the flag set,
+	// so the client can differentiate from the case when no cert is configured.
+	if c.config.Certificates.DisableHYOKCertAuth {
+		return cmkapi.GetKeyConfigurationCertificates200JSONResponse(cmkapi.ClientCertificates{
+			NotRequiredForHYOK: new(true),
+			TenantDefault:      &cmkapi.CertificateList{Count: new(0), Value: []cmkapi.Certificate{}},
+			Crypto:             &cmkapi.CertificateList{Count: new(0), Value: []cmkapi.Certificate{}},
+		}), nil
+	}
+
 	clientCerts, err := c.Manager.KeyConfig.GetClientCertificates(ctx)
 	if err != nil {
 		return nil, errs.Wrap(apierrors.ErrGetClientCertificates, err)

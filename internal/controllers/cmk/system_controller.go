@@ -19,10 +19,6 @@ import (
 	"github.com/openkcm/cmk/utils/ptr"
 )
 
-const (
-	SystemExternalNamePropertyKey = "NAME"
-)
-
 var getSystemsSchema = odata.FilterToRepoMap{
 	"keyConfigurationID": odata.FilterToRepoItem{
 		Type:   odata.UUID,
@@ -69,36 +65,67 @@ var getSystemsSchema = odata.FilterToRepoMap{
 	},
 }
 
+var getSystemsOrderSchema = odata.OrderToRepoMap{
+	"identifier": {DBName: repo.IdentifierField},
+	"region":     {DBName: repo.RegionField},
+	"status":     {DBName: repo.StatusField},
+	"type":       {DBName: repo.TypeField},
+}
+
+const systemPropertyOrderPrefix = "properties."
+
+func (c *APIController) buildSystemsODataOptions(request cmkapi.GetAllSystemsRequestObject) []odata.Option {
+	var fields []repo.QueryField
+	var searchJoins []odata.SearchJoinField
+
+	for key, prop := range c.config.ContextModels.System.SearchableOptions() {
+		if prop.Internal {
+			fields = append(fields, key)
+		} else {
+			alias := fmt.Sprintf("sp_search_%d", len(searchJoins))
+			searchJoins = append(searchJoins, odata.SearchJoinField{
+				Column: alias + ".value",
+				Join: repo.JoinCondition{
+					Table:     &model.System{},
+					Field:     repo.IDField,
+					JoinTable: &model.SystemProperty{},
+					JoinField: repo.IDField,
+					Alias:     alias,
+					OnFilters: []repo.JoinOnFilter{{Field: repo.KeyField, Value: key}},
+				},
+			})
+		}
+	}
+
+	opts := []odata.Option{
+		odata.WithPagination(request.Params.Skip, request.Params.Top, request.Params.Count),
+		odata.WithFilter(request.Params.Filter, getSystemsSchema),
+		odata.WithSearch(request.Params.Search, fields...),
+		odata.WithSearchJoins(searchJoins...),
+	}
+
+	remainingOrderby, orderJoins := c.resolveSystemPropertyOrder(request.Params.Orderby)
+	opts = append(opts, odata.WithOrder(remainingOrderby, getSystemsOrderSchema))
+	if len(orderJoins) > 0 {
+		opts = append(opts, odata.WithOrderJoins(orderJoins...))
+	}
+
+	return opts
+}
+
 func (c *APIController) GetAllSystems(ctx context.Context,
 	request cmkapi.GetAllSystemsRequestObject,
 ) (cmkapi.GetAllSystemsResponseObject, error) {
 	refreshed := c.Manager.System.RefreshSystemsData(ctx)
 
-	opts := []odata.Option{
-		odata.WithPagination(request.Params.Skip, request.Params.Top, request.Params.Count),
-		odata.WithFilter(request.Params.Filter, getSystemsSchema),
-		odata.WithSearch(request.Params.Search, repo.IdentifierField, repo.RegionField),
-	}
+	odataParams := odata.New(c.buildSystemsODataOptions(request)...)
 
-	if propertyKey, ok := c.getSystemExternalNameKey(); ok {
-		opts = append(opts, odata.WithSearchJoins(odata.SearchJoinField{
-			Column: "sp_ext.value",
-			Join: repo.JoinCondition{
-				Table:     &model.System{},
-				Field:     repo.IDField,
-				JoinTable: &model.SystemProperty{},
-				JoinField: repo.IDField,
-				Alias:     "sp_ext",
-				OnFilters: []repo.JoinOnFilter{{Field: repo.KeyField, Value: propertyKey}},
-			},
-		}))
-	}
-
-	odataParams := odata.New(opts...)
-
-	_, err := odataParams.GetFilter()
-	if err != nil {
+	if _, err := odataParams.GetFilter(); err != nil {
 		return nil, errs.Wrap(apierrors.ErrBadOdataFilter, err)
+	}
+
+	if _, _, err := odataParams.GetOrder(); err != nil {
+		return nil, errs.Wrap(apierrors.ErrBadOdataOrderby, err)
 	}
 
 	systems, total, err := c.Manager.System.GetAllSystems(ctx, odataParams)
@@ -305,9 +332,66 @@ func (c *APIController) handleSystemUnderWorkflow(
 	)
 }
 
-func (c *APIController) getSystemExternalNameKey() (string, bool) {
+func (c *APIController) resolveSystemPropertyOrder(orderby *string) (*string, []odata.OrderJoinField) {
+	if orderby == nil {
+		return nil, nil
+	}
+
+	var (
+		kept  []string
+		joins []odata.OrderJoinField
+		seen  = map[string]bool{}
+	)
+
+	for clause := range strings.SplitSeq(*orderby, ",") {
+		tokens := strings.Fields(clause)
+		if len(tokens) == 0 {
+			continue
+		}
+
+		if !strings.HasPrefix(strings.ToLower(tokens[0]), systemPropertyOrderPrefix) {
+			kept = append(kept, clause)
+			continue
+		}
+
+		displayName := strings.TrimPrefix(strings.ToLower(tokens[0]), systemPropertyOrderPrefix)
+
+		propertyKey, ok := c.resolveSystemPropertyKey(displayName)
+		if !ok || seen[propertyKey] {
+			continue
+		}
+		seen[propertyKey] = true
+
+		alias := fmt.Sprintf("sp_ord_%d", len(joins))
+
+		joins = append(joins, odata.OrderJoinField{
+			UserField: tokens[0],
+			Column:    alias + ".value",
+			Join: repo.JoinCondition{
+				Table:     &model.System{},
+				Field:     repo.IDField,
+				JoinTable: &model.SystemProperty{},
+				JoinField: repo.IDField,
+				Alias:     alias,
+				OnFilters: []repo.JoinOnFilter{{Field: repo.KeyField, Value: propertyKey}},
+			},
+		})
+
+		kept = append(kept, clause)
+	}
+
+	if len(kept) == 0 {
+		return nil, joins
+	}
+
+	joined := strings.Join(kept, ",")
+
+	return &joined, joins
+}
+
+func (c *APIController) resolveSystemPropertyKey(displayName string) (string, bool) {
 	for propertyName, definition := range c.config.ContextModels.System.OptionalProperties {
-		if strings.ToUpper(definition.DisplayName) == SystemExternalNamePropertyKey {
+		if strings.EqualFold(definition.DisplayName, displayName) {
 			return propertyName, true
 		}
 	}

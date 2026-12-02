@@ -31,7 +31,6 @@ import (
 	"github.com/openkcm/cmk/internal/clients"
 	"github.com/openkcm/cmk/internal/clients/registry/systems"
 	"github.com/openkcm/cmk/internal/config"
-	"github.com/openkcm/cmk/internal/constants"
 	eventprocessor "github.com/openkcm/cmk/internal/event-processor"
 	eventProto "github.com/openkcm/cmk/internal/event-processor/proto"
 	"github.com/openkcm/cmk/internal/manager"
@@ -56,6 +55,18 @@ type TestInstance struct {
 	reconciler    *eventprocessor.CryptoReconciler
 	traceRecorder *tracetest.SpanRecorder
 	pluginOp      *testplugins.TestKeyManagement
+}
+
+func configureTestSigning(t *testing.T, cfg *config.EventProcessor) {
+	t.Helper()
+	if len(cfg.Targets) == 0 {
+		return
+	}
+	signingKey, trustedKey := testutils.NewMessageSigningKeys(t)
+	cfg.Signing = config.EventProcessorSigning{Enabled: true, SigningKey: signingKey}
+	for i := range cfg.Targets {
+		cfg.Targets[i].TrustedKeys = []config.MessageKey{trustedKey}
+	}
 }
 
 func setupTestInstance(
@@ -102,6 +113,7 @@ func setupTestInstance(
 		}
 	}
 
+	configureTestSigning(t, &cfg.EventProcessor)
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
 	mappingService := mapping.NewFakeService()
@@ -113,7 +125,7 @@ func setupTestInstance(
 		},
 	)
 
-	clientsFactory, err := clients.NewFactory(config.Services{
+	clientsFactory, err := clients.NewFactory(&config.Config{Services: config.Services{
 		Registry: &commoncfg.GRPCClient{
 			Enabled: true,
 			Address: grpcClient.Target(),
@@ -121,7 +133,7 @@ func setupTestInstance(
 				Type: commoncfg.InsecureSecretType,
 			},
 		},
-	})
+	}})
 	assert.NoError(t, err)
 
 	recorder := tracetest.NewSpanRecorder()
@@ -134,9 +146,9 @@ func setupTestInstance(
 	eventProcessor, err := eventprocessor.NewCryptoReconciler(
 		t.Context(), cfg, r,
 		svcRegistry, clientsFactory,
-		manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil),
+		manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil),
 	)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	eventProcessor.DisableAuditLog()
 
@@ -155,6 +167,23 @@ func setupTestInstance(
 		traceRecorder: recorder,
 		pluginOp:      pluginOp,
 	}
+}
+
+func TestNewCryptoReconcilerMetricsError(t *testing.T) {
+	provider := &testutils.FailingMeterProvider{
+		Err: errors.New("metric collector failed"), //nolint:err113
+	}
+	originalProvider := otel.GetMeterProvider()
+	t.Cleanup(func() { otel.SetMeterProvider(originalProvider) })
+	otel.SetMeterProvider(provider)
+
+	instance := setupTestInstance(t, nil)
+	require.NotNil(t, instance.reconciler)
+	assert.True(t, provider.Called.Load(), "metric creation must fail during reconciler initialization")
+
+	handler, err := instance.reconciler.GetHandlerByJobType(string(eventprocessor.JobTypeSystemLink))
+	require.NoError(t, err)
+	assert.NotNil(t, handler)
 }
 
 func TestGetHandlerByJobType(t *testing.T) {
@@ -187,7 +216,7 @@ func TestResolveKeyTasks(t *testing.T) {
 		ID:                 uuid.New(),
 		Identifier:         "system-connected",
 		Region:             "region-connected",
-		Type:               model.SystemTypeSYSTEM,
+		Type:               "SYSTEM",
 		KeyConfigurationID: &keyConfigID,
 		Status:             cmkapi.SystemStatusCONNECTED,
 	}
@@ -195,7 +224,7 @@ func TestResolveKeyTasks(t *testing.T) {
 		ID:                 uuid.New(),
 		Identifier:         "system-disconnected",
 		Region:             "region-disconnected",
-		Type:               model.SystemTypeSYSTEM,
+		Type:               "SYSTEM",
 		KeyConfigurationID: &keyConfigID,
 		Status:             cmkapi.SystemStatusDISCONNECTED,
 	}
@@ -203,7 +232,7 @@ func TestResolveKeyTasks(t *testing.T) {
 		ID:                 uuid.New(),
 		Identifier:         "system-targetless",
 		Region:             "region-targetless",
-		Type:               model.SystemTypeSYSTEM,
+		Type:               "SYSTEM",
 		KeyConfigurationID: &keyConfigID,
 		Status:             cmkapi.SystemStatusCONNECTED,
 	}
@@ -211,7 +240,7 @@ func TestResolveKeyTasks(t *testing.T) {
 		ID:         uuid.New(),
 		Identifier: "system-keyless",
 		Region:     "region-keyless",
-		Type:       model.SystemTypeSYSTEM,
+		Type:       "SYSTEM",
 		Status:     cmkapi.SystemStatusCONNECTED,
 	}
 
@@ -1334,7 +1363,7 @@ func TestJobTermination(t *testing.T) {
 		_, err := systemService.RegisterSystem(ctx, &systemgrpc.RegisterSystemRequest{
 			ExternalId: sys.Identifier,
 			Region:     sys.Region,
-			Type:       string(sys.Type),
+			Type:       sys.Type,
 			TenantId:   tenant,
 		})
 		assert.NoError(t, err)
@@ -1849,6 +1878,7 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 		Region: region,
 		AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 	}}
+	configureTestSigning(t, &cfg.EventProcessor)
 
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
@@ -1858,7 +1888,7 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 		mappingv1.RegisterServiceServer(s, mappingService)
 	})
 
-	clientsFactory, err := clients.NewFactory(config.Services{
+	clientsFactory, err := clients.NewFactory(&config.Config{Services: config.Services{
 		Registry: &commoncfg.GRPCClient{
 			Enabled: true,
 			Address: grpcClient.Target(),
@@ -1866,10 +1896,10 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 				Type: commoncfg.InsecureSecretType,
 			},
 		},
-	})
+	}})
 	require.NoError(t, err)
 
-	rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil))
+	rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil))
 	require.NoError(t, err)
 	rec.DisableAuditLog()
 	t.Cleanup(func() { rec.CloseAmqpClients(t.Context()) })
@@ -1878,20 +1908,19 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 	// skips GrantTrust (no role-management cert needed).
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	clientCert := model.NewClientCertificate(certCfg, tenant)
-	ksConfig := model.KeystoreConfig{
-		CryptoAccessData: map[string]model.CryptoConfig{
-			region: {
-				Subject: clientCert.Subject.String(),
-				AccessData: model.KeystoreAccessData{
-					"key1": "value1",
-					"key2": "value2",
+	require.NoError(t, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil).
+		SetKeystoreConfig(ctx, &model.KeystoreConfig{
+			RoleManagementConfig: model.ManagementConfig{LocalityID: "loc", CommonName: "cn"},
+			CryptoAccessData: map[string]model.CryptoConfig{
+				region: {
+					Subject: clientCert.Subject.String(),
+					AccessData: model.KeystoreAccessData{
+						"key1": "value1",
+						"key2": "value2",
+					},
 				},
 			},
-		},
-	}
-	ksBytes, err := json.Marshal(ksConfig)
-	require.NoError(t, err)
-	require.NoError(t, r.Set(ctx, &model.LegacyTenantConfig{Key: constants.DefaultKeyStore, Value: string(ksBytes)}, *repo.NewQuery()))
+		}))
 
 	keyConfiguration := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
 	system := testutils.NewSystem(func(s *model.System) {
@@ -2039,6 +2068,7 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 		Region: region,
 		AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 	}}
+	configureTestSigning(t, &cfg.EventProcessor)
 
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
@@ -2047,16 +2077,16 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 		systemgrpc.RegisterServiceServer(s, systemService)
 		mappingv1.RegisterServiceServer(s, mappingService)
 	})
-	clientsFactory, err := clients.NewFactory(config.Services{
+	clientsFactory, err := clients.NewFactory(&config.Config{Services: config.Services{
 		Registry: &commoncfg.GRPCClient{
 			Enabled:   true,
 			Address:   grpcClient.Target(),
 			SecretRef: &commoncfg.SecretRef{Type: commoncfg.InsecureSecretType},
 		},
-	})
+	}})
 	require.NoError(t, err)
 
-	rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil))
+	rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil))
 	require.NoError(t, err)
 	rec.DisableAuditLog()
 	t.Cleanup(func() { rec.CloseAmqpClients(t.Context()) })
@@ -2070,6 +2100,7 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 	// Pre-seed DEFAULT_KEYSTORE with CryptoAccessData already provisioned
 	// (simulating manager enrollment). The event-processor reads this directly.
 	ksConfig := model.KeystoreConfig{
+		RoleManagementConfig: model.ManagementConfig{LocalityID: "loc", CommonName: "cn"},
 		CryptoAccessData: map[string]model.CryptoConfig{
 			region: {
 				Subject: certSubject,
@@ -2080,9 +2111,7 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 			},
 		},
 	}
-	ksBytes, err := json.Marshal(ksConfig)
-	require.NoError(t, err)
-	require.NoError(t, r.Set(ctx, &model.LegacyTenantConfig{Key: constants.DefaultKeyStore, Value: string(ksBytes)}, *repo.NewQuery()))
+	require.NoError(t, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil).SetKeystoreConfig(ctx, &ksConfig))
 
 	keyConfiguration := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
 	system := testutils.NewSystem(func(s *model.System) { s.Region = region })
@@ -2173,6 +2202,7 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 			Region: region,
 			AMQP:   config.AMQP{URL: rabbitMQURL, Target: region, Source: region},
 		}}
+		configureTestSigning(t, &cfg.EventProcessor)
 
 		logger := testutils.SetupLoggerWithBuffer()
 		systemService := systems.NewFakeService(logger)
@@ -2181,16 +2211,16 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 			systemgrpc.RegisterServiceServer(s, systemService)
 			mappingv1.RegisterServiceServer(s, mappingService)
 		})
-		clientsFactory, err := clients.NewFactory(config.Services{
+		clientsFactory, err := clients.NewFactory(&config.Config{Services: config.Services{
 			Registry: &commoncfg.GRPCClient{
 				Enabled:   true,
 				Address:   grpcClient.Target(),
 				SecretRef: &commoncfg.SecretRef{Type: commoncfg.InsecureSecretType},
 			},
-		})
+		}})
 		require.NoError(t, err)
 
-		rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil))
+		rec, err := eventprocessor.NewCryptoReconciler(t.Context(), cfg, r, svcRegistry, clientsFactory, manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil))
 		require.NoError(t, err)
 		rec.DisableAuditLog()
 		t.Cleanup(func() { rec.CloseAmqpClients(t.Context()) })
@@ -2245,9 +2275,7 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 		ksConfig := model.KeystoreConfig{
 			CryptoAccessData: map[string]model.CryptoConfig{},
 		}
-		ksBytes, err := json.Marshal(ksConfig)
-		require.NoError(t, err)
-		require.NoError(t, inst.r.Set(ctx, &model.LegacyTenantConfig{Key: constants.DefaultKeyStore, Value: string(ksBytes)}, *repo.NewQuery()))
+		require.NoError(t, manager.NewTenantConfigManager(inst.r, testutils.NewTestPlugins(), &config.Config{}, nil, nil, nil).SetKeystoreConfig(ctx, &ksConfig))
 
 		tasks, err := resolveTasksForBYOK(t, ctx, inst)
 
@@ -2263,6 +2291,7 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 
 		// Store a TenantConfig with CryptoAccessData populated, keyed by the region.
 		ksConfig := model.KeystoreConfig{
+			RoleManagementConfig: model.ManagementConfig{LocalityID: "loc", CommonName: "cn"},
 			CryptoAccessData: map[string]model.CryptoConfig{
 				region: {
 					Subject: testSubject,
@@ -2272,9 +2301,7 @@ func TestGetCryptoAccessDataFromConfig(t *testing.T) {
 				},
 			},
 		}
-		ksBytes, err := json.Marshal(ksConfig)
-		require.NoError(t, err)
-		require.NoError(t, inst.r.Set(ctx, &model.LegacyTenantConfig{Key: constants.DefaultKeyStore, Value: string(ksBytes)}, *repo.NewQuery()))
+		require.NoError(t, manager.NewTenantConfigManager(inst.r, testutils.NewTestPlugins(), &config.Config{}, nil, nil, nil).SetKeystoreConfig(ctx, &ksConfig))
 
 		tasks, err := resolveTasksForBYOK(t, ctx, inst)
 

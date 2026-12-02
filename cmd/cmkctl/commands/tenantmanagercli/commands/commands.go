@@ -52,7 +52,7 @@ func NewCommandFactory(
 
 	cmkAuditor := auditor.New(ctx, cfg)
 
-	clientsFactory, err := clients.NewFactory(cfg.Services)
+	clientsFactory, err := clients.NewFactory(cfg)
 	if err != nil {
 		return CommandFactory{}, err
 	}
@@ -77,12 +77,15 @@ func NewCommandFactory(
 		cfg,
 		kcm,
 		um,
+		nil,
 	)
+
+	ff := manager.NewFeatureFlags(cfg, svcRegistry, featureflags.NewClient())
 
 	km := manager.NewKeyManager(
 		authzRepo,
 		svcRegistry,
-		manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, cm, featureflags.NewClient()),
+		manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, cm, ff, nil),
 		kcm,
 		um,
 		cm,
@@ -90,6 +93,7 @@ func NewCommandFactory(
 		cmkAuditor,
 		nil,
 		cfg,
+		ff,
 	)
 
 	migrator, err := db.NewMigrator(r, cfg)

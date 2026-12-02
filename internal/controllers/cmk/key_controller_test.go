@@ -144,6 +144,19 @@ func TestKeyControllerGetKeys(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 			expectedLength: 0,
 		},
+		{
+			name:           "Should order keys by name",
+			query:          fmt.Sprintf("/keys?keyConfigurationID=%s&$count=true&$orderby=name+desc", key1.KeyConfigurationID),
+			expectedStatus: http.StatusOK,
+			expectedLength: 1,
+			expectedNames:  []string{key1.Name},
+		},
+		{
+			name:           "Should fail on invalid orderby field",
+			query:          fmt.Sprintf("/keys?keyConfigurationID=%s&$orderby=bogus", key1.KeyConfigurationID),
+			expectedStatus: http.StatusBadRequest,
+			expectedLength: 0,
+		},
 	}
 
 	for _, tt := range tests {
@@ -752,7 +765,7 @@ func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
 	r := sql.NewRepository(db)
 
 	// Create workflow config with workflows DISABLED by default
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
 		wc.Enabled = false // Disable workflow requirement
 	}))
 
@@ -807,6 +820,28 @@ func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
 		k.NativeID = &pendingProviderKey.KeyID
 	})
 
+	enabledProviderKey, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{KeyType: keymanagement.BYOK})
+	require.NoError(t, err)
+	provider.KeyStore[enabledProviderKey.KeyID].Status = testplugins.EnabledKeyStatus
+	enabledBYOK := testutils.NewKey(func(k *model.Key) {
+		k.KeyConfigurationID = keyConfigID
+		k.KeyType = cmkapi.KeyTypeBYOK
+		k.State = cmkapi.KeyStateENABLED
+		k.NativeID = &enabledProviderKey.KeyID
+	})
+	errorBYOK := testutils.NewKey(func(k *model.Key) {
+		k.KeyConfigurationID = keyConfigID
+		k.KeyType = cmkapi.KeyTypeBYOK
+		k.State = cmkapi.KeyStateERROR
+		k.NativeID = nil
+	})
+	pendingCreationBYOK := testutils.NewKey(func(k *model.Key) {
+		k.KeyConfigurationID = keyConfigID
+		k.KeyType = cmkapi.KeyTypeBYOK
+		k.State = cmkapi.KeyStatePENDINGCREATION
+		k.NativeID = nil
+	})
+
 	testutils.CreateTestEntities(
 		ctx,
 		t,
@@ -822,6 +857,9 @@ func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
 		pendingPKey,
 		keyConfigPendingPKey,
 		pendingSys,
+		enabledBYOK,
+		errorBYOK,
+		pendingCreationBYOK,
 	)
 
 	clientData := &auth.ClientData{
@@ -871,13 +909,30 @@ func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 			workflowEnable: true,
 		},
+		{
+			name:           "Should 400 on ENABLED BYOK delete",
+			keyID:          enabledBYOK.ID,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "Should 204 on ERROR BYOK delete even when workflow is required",
+			keyID:          errorBYOK.ID,
+			expectedStatus: http.StatusNoContent,
+			workflowEnable: true,
+		},
+		{
+			name:           "Should 204 on PENDING_CREATION BYOK delete even when workflow is required",
+			keyID:          pendingCreationBYOK.ID,
+			expectedStatus: http.StatusNoContent,
+			workflowEnable: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.workflowEnable {
 				// Enable workflow by re-upserting the config
-				testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
+				testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
 					wc.Enabled = true // Enable workflow requirement
 				}))
 			}
@@ -933,7 +988,7 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 	r := sql.NewRepository(db)
 
 	// Create workflow config with workflows DISABLED by default
-	testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
+	testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
 		wc.Enabled = false // Disable workflow requirement by default
 	}))
 
@@ -955,6 +1010,7 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 		KeyType: keymanagement.BYOK,
 	})
 	assert.NoError(t, err)
+	provider.KeyStore[providerKeyBYOK.KeyID].Status = testplugins.EnabledKeyStatus
 
 	keyConfigID := uuid.New()
 	key := testutils.NewKey(func(k *model.Key) {
@@ -991,6 +1047,16 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 		k.Provider = providerTest
 	})
 
+	keyPendingRegistration := testutils.NewKey(func(k *model.Key) {
+		k.Description = "pending registration key"
+		k.CryptoAccessData = cryptoData
+		k.ManagementAccessData = validMgmtData
+		k.KeyConfigurationID = keyConfigID
+		k.Provider = providerTest
+		k.KeyType = cmkapi.KeyTypeHYOK
+		k.State = cmkapi.KeyStatePENDINGREGISTRATION
+	})
+
 	hyokKeyInvalidMgmt := testutils.NewKey(func(k *model.Key) {
 		k.KeyType = cmkapi.KeyTypeHYOK
 		k.CryptoAccessData = cryptoData
@@ -1004,12 +1070,15 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 	pendingKC := testutils.NewKeyConfig(func(k *model.KeyConfiguration) {
 		k.PrimaryKeyID = new(pendingKeyID)
 	}, testutils.WithAuthBusinessUserDataKC(authClient))
+	pendingProviderKey, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{KeyType: keymanagement.BYOK})
+	require.NoError(t, err)
 	pendingKey := testutils.NewKey(func(k *model.Key) {
 		k.ID = pendingKeyID
 		k.KeyType = cmkapi.KeyTypeBYOK
 		k.State = cmkapi.KeyStatePENDINGIMPORT
 		k.KeyConfigurationID = pendingKC.ID
 		k.Provider = providerTest
+		k.NativeID = &pendingProviderKey.KeyID
 	})
 
 	testutils.CreateTestEntities(
@@ -1017,6 +1086,7 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 		t,
 		r,
 		key,
+		keyPendingRegistration,
 		hyokKey,
 		hyokKeyInvalidMgmt,
 		kc,
@@ -1117,7 +1187,7 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 			expectedDesc:   "",
 		},
 		{
-			name:  "Should code 403 on management role update",
+			name:  "Should code 403 on management role update on enabled key",
 			keyID: key.ID.String(),
 			input: cmkapi.KeyPatch{
 				AccessDetails: &cmkapi.KeyAccessDetails{
@@ -1129,6 +1199,23 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 				},
 			},
 			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:  "Should code 200 on management role update on pending registration key",
+			keyID: keyPendingRegistration.ID.String(),
+			input: cmkapi.KeyPatch{
+				AccessDetails: &cmkapi.KeyAccessDetails{
+					Management: &cmkapi.KeyAccessDetailsRegion{
+						AdditionalProperties: map[string]any{
+							"AccountID": "111111111",
+							"UserID":    "111111111",
+						},
+					},
+				},
+			},
+			expectedStatus: http.StatusOK,
+			expectedName:   keyPendingRegistration.Name,
+			expectedDesc:   keyPendingRegistration.Description,
 		},
 		{
 			name:  "Should code 403 on non editable crypto region",
@@ -1231,7 +1318,7 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.workflowEnable {
 				// Enable workflow by re-upserting the config
-				testutils.WriteWorkflowConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
+				testutils.WriteTenantConfig(ctx, t, r, testutils.NewWorkflowConfig(func(wc *model.WorkflowConfig) {
 					wc.Enabled = true // Enable workflow requirement
 				}))
 			}
@@ -1700,7 +1787,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 
 		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
 		assert.Equal(t, "INVALID_WRAPPED_KEY_MATERIAL", response.Error.Code)
-		assert.Equal(t, "Key material decryption failed: invalid or incorrectly wrapped key material.", response.Error.Message)
+		assert.Equal(t, "Key material decryption failed: invalid or incorrectly wrapped key material, or the key material is wrapped with expired import parameters.", response.Error.Message)
 	})
 }
 

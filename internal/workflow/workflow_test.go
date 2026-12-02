@@ -61,18 +61,24 @@ func SetupWorkflowManager(t *testing.T) (*manager.Manager, *multitenancy.DB, str
 		},
 	)
 
-	clientsFactory, err := clients.NewFactory(config.Services{
-		Registry: &commoncfg.GRPCClient{
-			Enabled: true,
-			Address: grpcClient.Target(),
-			SecretRef: &commoncfg.SecretRef{
-				Type: commoncfg.InsecureSecretType,
+	clientsFactory, err := clients.NewFactory(&config.Config{
+		Services: config.Services{
+			Registry: &commoncfg.GRPCClient{
+				Enabled: true,
+				Address: grpcClient.Target(),
+				SecretRef: &commoncfg.SecretRef{
+					Type: commoncfg.InsecureSecretType,
+				},
 			},
 		},
 	})
 
 	assert.NoError(t, err)
-	assert.NoError(t, clientsFactory.Close())
+	t.Cleanup(
+		func() {
+			assert.NoError(t, clientsFactory.Close())
+		},
+	)
 
 	r := sqlRepo.NewRepository(dbCon)
 	eventFactory, err := eventprocessor.NewEventFactory(ctx, &cfg, r)
@@ -92,7 +98,7 @@ func SetupWorkflowManager(t *testing.T) (*manager.Manager, *multitenancy.DB, str
 	migrator, err := db.NewMigrator(r, &cfg)
 	assert.NoError(t, err)
 
-	return manager.New(ctx, r, nil, &cfg, clientsFactory, svcRegistry, eventFactory, nil, migrator, nil), dbCon, tenants[0], pluginOp
+	return manager.New(ctx, r, nil, &cfg, clientsFactory, svcRegistry, eventFactory, nil, migrator, nil, nil), dbCon, tenants[0], pluginOp
 }
 
 func TestWorkflowLifecycleTransitions(t *testing.T) {
@@ -1027,7 +1033,7 @@ func TestWorkflowLifecycleTransitions(t *testing.T) {
 	assert.NoError(t, err)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{keyConf.AdminGroup.IAMIdentifier})
 
-	providerKey, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{KeyType: keymanagement.BYOK})
+	providerKey, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{KeyType: keymanagement.HYOK})
 	assert.NoError(t, err)
 
 	testutils.CreateTestEntities(

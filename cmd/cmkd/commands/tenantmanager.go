@@ -28,6 +28,7 @@ import (
 	"github.com/openkcm/cmk/internal/repo"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	runcmd "github.com/openkcm/cmk/utils/cmd"
+	"github.com/openkcm/cmk/utils/crypto"
 	statusserver "github.com/openkcm/cmk/utils/status_server"
 )
 
@@ -113,7 +114,7 @@ func runTenantManager(ctx context.Context, cfg *config.Config) error {
 
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 
-	tenantManager, err := createTenantManager(ctx, authzRepoLoader, authzRepo, clients, svcRegistry, cfg)
+	tenantManager, tcm, err := createTenantManager(ctx, authzRepoLoader, authzRepo, clients, svcRegistry, cfg)
 	if err != nil {
 		return err
 	}
@@ -121,7 +122,7 @@ func runTenantManager(ctx context.Context, cfg *config.Config) error {
 	groupManager := manager.NewGroupManager(authzRepo, svcRegistry,
 		manager.NewUserManager(authzRepo, auditor.New(ctx, cfg)))
 
-	op, err := operator.NewTenantOperator(dbConn, cfg, target, clients, tenantManager, groupManager, authzRepo)
+	op, err := operator.NewTenantOperator(dbConn, cfg, target, clients, tenantManager, groupManager, tcm, authzRepo)
 	if err != nil {
 		return oops.In(logDomain).Wrapf(err, "Failed to run operator")
 	}
@@ -136,12 +137,12 @@ func createTenantManager(
 	clients clients.Factory,
 	svcRegistry *cmkpluginregistry.Registry,
 	cfg *config.Config,
-) (manager.Tenant, error) {
+) (manager.Tenant, *manager.TenantConfigManager, error) {
 	cmkAuditor := auditor.New(ctx, cfg)
 
 	eventFactory, err := eventprocessor.NewEventFactory(ctx, cfg, r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	cm := manager.NewCertificateManager(ctx, r, svcRegistry, cfg)
@@ -149,12 +150,13 @@ func createTenantManager(
 	tagm := manager.NewTagManager(r)
 	kcm := manager.NewKeyConfigManager(r, cm, um, tagm, cmkAuditor, eventFactory, cfg, nil)
 
-	sys := manager.NewSystemManager(ctx, r, authzLoader, clients, eventFactory, svcRegistry, cfg, kcm, um)
+	ff := manager.NewFeatureFlags(cfg, svcRegistry, cmkflags.NewClient())
+	tcm := manager.NewTenantConfigManager(r, svcRegistry, cfg, cm, ff, nil)
+	sys := manager.NewSystemManager(ctx, r, authzLoader, clients, eventFactory, svcRegistry, cfg, kcm, um, tcm)
 	km := manager.NewKeyManager(
 		r,
 		svcRegistry,
-		manager.NewTenantConfigManager(r, svcRegistry, cfg, cm,
-			cmkflags.NewClient()),
+		tcm,
 		kcm,
 		um,
 		cm,
@@ -162,14 +164,15 @@ func createTenantManager(
 		cmkAuditor,
 		nil,
 		cfg,
+		ff,
 	)
 
 	migrator, err := db.NewMigrator(r, cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return manager.NewTenantManager(r, sys, km, um, cmkAuditor, migrator), nil
+	return manager.NewTenantManager(r, sys, km, um, cmkAuditor, migrator), tcm, nil
 }
 
 func initializeLoggerAndTelemetry(ctx context.Context, cfg *config.Config) error {
@@ -187,6 +190,21 @@ func initializeLoggerAndTelemetry(ctx context.Context, cfg *config.Config) error
 }
 
 func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOperator, error) {
+	target := orbital.TargetOperator{}
+	if cfg.TenantManager.Signing.Enabled {
+		signing := cfg.TenantManager.Signing
+		signer, verifier, err := crypto.NewSinatureHandler(signing.SigningKey, signing.TrustedKeys)
+		if err != nil {
+			return target, oops.In(logDomain).Wrapf(err, "Failed to create signature handler")
+		}
+		handler, err := orbital.NewResponderSignatureHandler(signer, verifier)
+		if err != nil {
+			return target, oops.In(logDomain).Wrapf(err, "Failed to create response signature handler")
+		}
+		target.Signer = handler
+		target.Verifier = handler
+		target.MustCheckSignature = true
+	}
 	opts := amqp.WithNoAuth()
 	if cfg.TenantManager.SecretRef.Type == commoncfg.MTLSSecretType {
 		opts = operator.WithMTLS(cfg.TenantManager.SecretRef.MTLS)
@@ -201,11 +219,12 @@ func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOp
 		return orbital.TargetOperator{}, oops.In(logDomain).Wrapf(err, "Failed to create AMQP client")
 	}
 
-	return orbital.TargetOperator{Client: amqpClient}, nil
+	target.Client = amqpClient
+	return target, nil
 }
 
 func validateAndGetClients(cfg *config.Config) (clients.Factory, error) {
-	clientsFactory, err := clients.NewFactory(cfg.Services)
+	clientsFactory, err := clients.NewFactory(cfg)
 	if err != nil {
 		return nil, oops.In(logDomain).Wrapf(err, "Failed to create clients factory")
 	}

@@ -50,7 +50,7 @@ func (s *DBSuite) SetupSuite() {
 	svcRegistry := testutils.NewTestPlugins()
 	cfg := &config.Config{}
 
-	f, err := clients.NewFactory(config.Services{})
+	f, err := clients.NewFactory(&config.Config{})
 	s.NoError(err)
 
 	eventFactory, err := eventprocessor.NewEventFactory(ctx, cfg, r)
@@ -73,17 +73,19 @@ func (s *DBSuite) SetupSuite() {
 		cfg,
 		kcm,
 		um,
+		nil,
 	)
 
 	km := manager.NewKeyManager(
 		r,
 		svcRegistry,
-		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil),
+		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil),
 		kcm,
 		um,
 		cm,
 		eventFactory,
 		cmkAuditor,
+		nil,
 		nil,
 		nil,
 	)

@@ -59,6 +59,7 @@ func (m *SystemInformation) UpdateSystems(ctx context.Context) error {
 
 	return repo.ProcessInBatchWithOptions(
 		ctx, m.repo, repo.NewQuery(), repo.DefaultLimit, opts,
+		nil,
 		func(systems []*model.System) error {
 			var errs error
 			for _, sys := range systems {
@@ -93,7 +94,7 @@ func (m *SystemInformation) updateSystem(ctx context.Context, system *model.Syst
 
 	resp, err := m.svc.GetSystemInfo(ctx, &systeminformation.GetSystemInfoRequest{
 		ID:   system.Identifier,
-		Type: string(system.Type),
+		Type: system.Type,
 	})
 	if err != nil {
 		log.Warn(ctx, "Could not get information from SIS", log.ErrorAttr(err))
