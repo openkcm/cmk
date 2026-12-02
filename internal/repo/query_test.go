@@ -21,7 +21,7 @@ func TestQuery_Join(t *testing.T) {
 
 	q.Join(repo.LeftJoin, joinCond)
 	assert.Len(t, q.Joins, 1)
-	statement, _ := q.Joins[0].JoinStatement()
+	statement := q.Joins[0].JoinStatement()
 	assert.Equal(t, `LEFT JOIN "workflow_tasks" ON "workflows".workflow_id = "workflow_tasks".id`, statement)
 }
 
@@ -70,6 +70,14 @@ func TestQuery_AggregateFunctions(t *testing.T) {
 		)
 		expected := "id as i"
 		assert.Equal(t, expected, q.SelectFields[0].SelectStatement())
+	})
+}
+
+func TestQuery_ComparisonHelpers(t *testing.T) {
+	t.Run("Gte builds GreaterThanOrEqual key", func(t *testing.T) {
+		k := repo.Gte(42)
+		assert.Equal(t, repo.GreaterThanOrEqual, k.Operation)
+		assert.Equal(t, 42, k.Value)
 	})
 }
 

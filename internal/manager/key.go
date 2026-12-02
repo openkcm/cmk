@@ -36,6 +36,7 @@ import (
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keymanagement"
 	"github.com/openkcm/cmk/internal/repo"
 	asyncUtils "github.com/openkcm/cmk/utils/async"
+	"github.com/openkcm/cmk/utils/ptr"
 )
 
 // BYOKAction constants represent the actions that can be performed on a BYOK key
@@ -70,20 +71,6 @@ var (
 	pendingRegistrationTimeout = 15 * time.Minute //nolint:gochecknoglobals
 )
 
-var UnavailableKeyStates = []cmkapi.KeyState{
-	cmkapi.KeyStatePENDINGDELETION,
-	cmkapi.KeyStateDELETED,
-	cmkapi.KeyStateFORBIDDEN,
-	cmkapi.KeyStateUNKNOWN,
-	cmkapi.KeyStatePENDINGCREATION,
-	cmkapi.KeyStatePENDINGREGISTRATION,
-	cmkapi.KeyStateERROR,
-}
-
-func IsUnavailableKeyState(state cmkapi.KeyState) bool {
-	return slices.Contains(UnavailableKeyStates, state)
-}
-
 // keyRegistrationAuthError carries a provider-specific reason string (e.g. "DENIED_BY_POLICY")
 // while remaining matchable via errors.Is(err, ErrKeyRegistrationAuthFailed).
 type keyRegistrationAuthError struct {
@@ -99,6 +86,19 @@ func (e keyRegistrationAuthError) Is(target error) bool {
 // Such a key cannot be enabled or disabled, so its state updates skip the workflow gate.
 func IsPendingImportBYOK(key *model.Key) bool {
 	return key != nil && key.KeyType == cmkapi.KeyTypeBYOK && key.State == cmkapi.KeyStatePENDINGIMPORT
+}
+
+// byokDeletableStates never hold usable key material.
+var byokDeletableStates = []cmkapi.KeyState{
+	cmkapi.KeyStatePENDINGIMPORT,
+	cmkapi.KeyStatePENDINGCREATION,
+	cmkapi.KeyStateERROR,
+}
+
+// IsBYOKDeletable reports whether a BYOK key is in a state permitting hard deletion.
+func IsBYOKDeletable(key *model.Key) bool {
+	return key != nil && key.KeyType == cmkapi.KeyTypeBYOK &&
+		slices.Contains(byokDeletableStates, key.State)
 }
 
 type KeyManager struct {
@@ -168,7 +168,6 @@ func NewKeyManager(
 	}
 }
 
-//nolint:cyclop
 func (km *KeyManager) Create(
 	ctx context.Context,
 	key *model.Key,
@@ -180,18 +179,10 @@ func (km *KeyManager) Create(
 		return nil, err
 	}
 
-	// For BYOK keys, check if tenant provisioning is needed before attempting provider creation.
-	// If the default keystore has not yet had its management role provisioned (LocalityID == ""),
-	// persist the key in PENDING_CREATION state and return immediately. The sync worker will
-	// complete creation once provisioning succeeds.
+	// BYOK keys always go to PENDING_CREATION immediately. Provider key creation is slow
+	// (can exceed the Envoy upstream timeout) and is handled by the async sync worker.
 	if key.KeyType == constants.KeyTypeBYOK {
-		pending, err := km.createPendingBYOKKeyIfNeeded(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if pending {
-			return key, nil
-		}
+		return km.savePendingBYOKKey(ctx, key)
 	}
 
 	// Enforce key limit before any provider interaction so a limit violation never
@@ -203,16 +194,6 @@ func (km *KeyManager) Create(
 	// Initialize provider
 	provider, err := km.GetOrInitProvider(ctx, key)
 	if err != nil {
-		// GrantTrust(CRYPTO) may still be pending (null cryptoAccessData or a new crypto cert
-		// added after initial provisioning). Fall into PENDING_CREATION so the sync worker
-		// retries out-of-band rather than blocking or failing the HTTP request.
-		if key.KeyType == constants.KeyTypeBYOK && errors.Is(err, ErrGrantTrustFailed) {
-			log.Info(ctx, "Crypto trust grant pending during key creation, deferring to async worker",
-				log.ErrorAttr(err))
-			// ctx may already be canceled (e.g. gateway timeout killed the request context
-			// while GrantTrust was in flight). Use a detached context so the DB write succeeds.
-			return km.savePendingBYOKKey(context.WithoutCancel(ctx), key)
-		}
 		return nil, errs.Wrap(ErrFailedToInitProvider, err)
 	}
 
@@ -234,6 +215,7 @@ func (km *KeyManager) Create(
 	return key, nil
 }
 
+//nolint:cyclop
 func (km *KeyManager) Get(ctx context.Context, keyID uuid.UUID) (*model.Key, error) {
 	key := &model.Key{ID: keyID}
 
@@ -267,10 +249,17 @@ func (km *KeyManager) Get(ctx context.Context, keyID uuid.UUID) (*model.Key, err
 
 	switch key.KeyType {
 	case cmkapi.KeyTypeBYOK:
+		// Skip on first iteration of pending creation, nativeID still doesn't exist
+		if key.State != cmkapi.KeyStatePENDINGCREATION && ptr.GetSafeDeref(key.NativeID) != "" {
+			err := km.syncKeyStateFromProvider(ctx, key)
+			if err != nil {
+				return nil, err
+			}
+		}
 	case cmkapi.KeyTypeHYOK:
 		// Skip live sync for PENDING_REGISTRATION: the async loop handles state transitions.
 		if key.State != cmkapi.KeyStatePENDINGREGISTRATION {
-			err := km.syncHYOKKeyState(ctx, key)
+			err := km.syncKeyStateFromProvider(ctx, key)
 			if err != nil {
 				return nil, err
 			}
@@ -354,10 +343,6 @@ func validateEnablementUpdate(keyPatch cmkapi.KeyPatch, key *model.Key) error {
 }
 
 func (km *KeyManager) UpdateKey(ctx context.Context, keyID uuid.UUID, keyPatch cmkapi.KeyPatch) (*model.Key, error) {
-	if isManagementDetailsUpdate(keyPatch) {
-		return nil, ErrManagementDetailsUpdate
-	}
-
 	key, err := km.Get(ctx, keyID)
 	if err != nil {
 		return nil, errs.Wrap(ErrGetKeyDB, err)
@@ -365,8 +350,7 @@ func (km *KeyManager) UpdateKey(ctx context.Context, keyID uuid.UUID, keyPatch c
 
 	ctx = model.LogInjectKey(ctx, key)
 
-	isPending := key.State == cmkapi.KeyStatePENDINGCREATION || key.State == cmkapi.KeyStatePENDINGREGISTRATION
-	if isPending && keyPatch.Enabled != nil {
+	if isPendingKeyState(key) && keyPatch.Enabled != nil {
 		return nil, ErrKeyInPendingState
 	}
 
@@ -392,6 +376,10 @@ func (km *KeyManager) Delete(ctx context.Context, keyID uuid.UUID) error {
 	key, err := km.Get(ctx, keyID)
 	if err != nil {
 		return errs.Wrap(ErrGetKeyDB, err)
+	}
+
+	if key.KeyType == cmkapi.KeyTypeBYOK && !IsBYOKDeletable(key) {
+		return errs.Wrap(ErrDeleteKey, ErrKeyStateNotDeletable)
 	}
 
 	if err := km.checkConnectedSystems(ctx, key); err != nil {
@@ -511,7 +499,7 @@ func (km *KeyManager) SyncHYOKKeys(ctx context.Context) error {
 
 	return repo.ProcessInBatch(ctx, km.repo, baseQuery, repo.DefaultLimit, func(keys []*model.Key) error {
 		for _, key := range keys {
-			err := km.syncHYOKKeyState(ctx, key)
+			err := km.syncKeyStateFromProvider(ctx, key)
 			if err != nil {
 				continue
 			}
@@ -543,7 +531,7 @@ func (km *KeyManager) SyncPendingCreationKey(ctx context.Context, keyID uuid.UUI
 // It re-attempts GetKey to check if auth now succeeds, transitioning to ENABLED/DISABLED on success,
 // ERROR on non-auth failure, or FORBIDDEN on hard timeout.
 func (km *KeyManager) SyncPendingRegistrationKey(ctx context.Context, keyID uuid.UUID) error {
-	// Use a direct repo read instead of km.Get to avoid triggering syncHYOKKeyState,
+	// Use a direct repo read instead of km.Get to avoid triggering syncKeyState,
 	// which would make a live provider call before the state guard below can no-op.
 	key := &model.Key{ID: keyID}
 	_, err := km.repo.First(ctx, key, *repo.NewQuery())
@@ -641,18 +629,17 @@ func (km *KeyManager) completePendingRegistration(ctx context.Context, provider 
 		return err
 	}
 
+	km.sendCreateAuditLog(ctx, key)
+
 	km.metrics.RecordTransition(ctx, string(key.KeyType), "PENDING_REGISTRATION", "ENABLED", "auth_success")
 
-	// Sync key version outside the transaction: handleNewKeyVersion sends audit logs
-	// and orbital events which must not fire before the DB commit succeeds.
+	// Sync outside the transaction: syncKeyVersions fires orbital events that must not
+	// fire before the DB commit succeeds.
 	if err := km.syncKeyVersions(ctx, provider, key); err != nil {
 		log.Warn(ctx, "Failed to sync key version for PENDING_REGISTRATION key", log.ErrorAttr(err))
 	}
 
-	// Notify connected systems of the state change (SYSTEM_LINK / SYSTEM_DISABLE events).
-	// oldKeyState is PENDING_REGISTRATION which is in UnavailableKeyStates, so audit logs
-	// are intentionally skipped — only the orbital event fires.
-	if err := km.handleKeyStateTransition(ctx, key, cmkapi.KeyStatePENDINGREGISTRATION); err != nil {
+	if err := km.handleKeyStateTransition(ctx, key); err != nil {
 		log.Warn(ctx, "Failed to send state transition event for PENDING_REGISTRATION key", log.ErrorAttr(err))
 	}
 
@@ -763,6 +750,8 @@ func (km *KeyManager) syncPendingCreationKey(ctx context.Context, key *model.Key
 		return err
 	}
 
+	km.sendCreateAuditLog(ctx, key)
+
 	log.Debug(ctx, "PENDING_CREATION key transitioned to PENDING_IMPORT",
 		slog.String("newState", string(key.State)))
 
@@ -790,17 +779,6 @@ func (km *KeyManager) checkConnectedSystems(ctx context.Context, key *model.Key)
 	return nil
 }
 
-// isBYOKProvisioningNeeded reports whether the default keystore's management role
-// has not yet been provisioned for this tenant. It reads the stored config without
-// triggering lazy provisioning, so it never blocks on GrantTrust.
-func (km *KeyManager) isBYOKProvisioningNeeded(ctx context.Context) (bool, error) {
-	needed, err := km.tenantConfigs.NeedsDefaultKeystoreProvisioning(ctx)
-	if err != nil {
-		return false, err
-	}
-	return needed, nil
-}
-
 func (km *KeyManager) persistCreatedKey(
 	ctx context.Context,
 	provider *ProviderConfig,
@@ -825,20 +803,6 @@ func (km *KeyManager) persistCreatedKey(
 	return nil
 }
 
-// createPendingBYOKKeyIfNeeded persists the key in PENDING_CREATION when tenant provisioning
-// is not yet complete. Returns true if the key was saved as pending (caller should return early).
-func (km *KeyManager) createPendingBYOKKeyIfNeeded(ctx context.Context, key *model.Key) (bool, error) {
-	needsProvisioning, err := km.isBYOKProvisioningNeeded(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !needsProvisioning {
-		return false, nil
-	}
-	saved, err := km.savePendingBYOKKey(ctx, key)
-	return saved != nil, err
-}
-
 // savePendingBYOKKey persists the key in PENDING_CREATION and enqueues a sync.
 func (km *KeyManager) savePendingBYOKKey(ctx context.Context, key *model.Key) (*model.Key, error) {
 	key.State = cmkapi.KeyStatePENDINGCREATION
@@ -851,7 +815,6 @@ func (km *KeyManager) savePendingBYOKKey(ctx context.Context, key *model.Key) (*
 	}); err != nil {
 		return nil, errs.Wrap(ErrCreateKeyDB, err)
 	}
-	km.sendCreateAuditLog(ctx, key)
 	km.enqueuePendingStateSync(ctx, key)
 	return key, nil
 }
@@ -867,7 +830,6 @@ func (km *KeyManager) createPendingRegistrationHYOKKey(ctx context.Context, key 
 	}); err != nil {
 		return nil, errs.Wrap(ErrCreateKeyDB, err)
 	}
-	km.sendCreateAuditLog(ctx, key)
 	km.enqueuePendingStateSync(ctx, key)
 	return key, nil
 }
@@ -1080,12 +1042,11 @@ func (km *KeyManager) setEditableStatus(ctx context.Context, key *model.Key) err
 	})
 }
 
-func isManagementDetailsUpdate(keyPatch cmkapi.KeyPatch) bool {
-	patchAccessDetails := keyPatch.AccessDetails
-	return patchAccessDetails != nil && patchAccessDetails.Management != nil
+func isPendingKeyState(key *model.Key) bool {
+	return key.State == cmkapi.KeyStatePENDINGCREATION || key.State == cmkapi.KeyStatePENDINGREGISTRATION
 }
 
-//nolint:cyclop
+//nolint:cyclop,funlen
 func (km *KeyManager) handleCryptoDetailsUpdate(
 	ctx context.Context,
 	keyPatch cmkapi.KeyPatch,
@@ -1093,7 +1054,7 @@ func (km *KeyManager) handleCryptoDetailsUpdate(
 ) error {
 	patchAccessDetails := keyPatch.AccessDetails
 
-	if patchAccessDetails == nil || patchAccessDetails.Crypto == nil {
+	if patchAccessDetails == nil {
 		return nil
 	}
 
@@ -1102,11 +1063,23 @@ func (km *KeyManager) handleCryptoDetailsUpdate(
 		return err
 	}
 
+	if keyPatch.AccessDetails.Management != nil && !isPendingKeyState(key) {
+		return ErrManagementDetailsUpdate
+	}
+
 	management, err := key.GetManagementAccessData()
 	if err != nil {
 		return err
 	}
-	keyPatch.AccessDetails.Management = &management
+	crypto := key.GetCryptoAccessData()
+
+	if patchAccessDetails.Management == nil {
+		keyPatch.AccessDetails.Management = &management
+	}
+
+	if patchAccessDetails.Crypto == nil {
+		keyPatch.AccessDetails.Crypto = (*map[string]cmkapi.KeyAccessDetailsRegion)(&crypto)
+	}
 
 	err = providerTransformer.ValidateKeyAccessData(ctx, keyPatch.AccessDetails)
 	if err != nil {
@@ -1686,35 +1659,29 @@ func (km *KeyManager) handleSystemsOnKeyRotation(ctx context.Context, key *model
 	)
 }
 
-func (km *KeyManager) syncHYOKKeyState(ctx context.Context, key *model.Key) error {
+func (km *KeyManager) syncKeyStateFromProvider(ctx context.Context, key *model.Key) error {
 	ctx = model.LogInjectKey(ctx, key)
 	oldKeyState := key.State
-
-	if key.KeyType != cmkapi.KeyTypeHYOK {
-		return ErrInvalidKeyTypeForHYOKSync
-	}
 
 	provider, err := km.GetOrInitProvider(ctx, key)
 	if err != nil {
 		err = errs.Wrap(ErrFailedToInitProvider, err)
-		log.Error(ctx, "Failed to sync HYOK key state with provider", err, slog.String("keyID", key.ID.String()))
+		log.Error(ctx, "Failed to sync key state with provider", err, slog.String("keyID", key.ID.String()))
 	}
 
 	keyResp, err := km.getKeyFromProvider(ctx, provider, key)
 	if err != nil {
-		log.Error(ctx, "Failed to sync HYOK key state with provider", err, slog.String("keyID", key.ID.String()))
+		log.Error(ctx, "Failed to sync key state with provider", err, slog.String("keyID", key.ID.String()))
 		key.State = km.getKeyStateOnSyncError(ctx, key, err)
 	} else if keyResp != nil {
-		// Successful case - update the status in the database for the HYOK key Enabled/Disabled
 		key.State = cmkapi.KeyState(keyResp.Status)
 
-		// Check if a new version was detected from the keystore
-		err := km.syncKeyVersions(ctx, provider, key)
-		if err != nil {
-			log.Warn(ctx, "Failed to sync key version", log.ErrorAttr(err))
+		if key.KeyType == cmkapi.KeyTypeHYOK {
+			if err := km.syncKeyVersions(ctx, provider, key); err != nil {
+				log.Warn(ctx, "Failed to sync key version", log.ErrorAttr(err))
+			}
 		}
 	}
-
 	if oldKeyState == key.State {
 		return nil
 	}
@@ -1725,7 +1692,7 @@ func (km *KeyManager) syncHYOKKeyState(ctx context.Context, key *model.Key) erro
 			return err
 		}
 
-		return km.handleKeyStateTransition(ctx, key, oldKeyState)
+		return km.handleKeyStateTransition(ctx, key)
 	})
 	if err != nil {
 		return errs.Wrap(ErrUpdateKeyDB, err)
@@ -1806,9 +1773,6 @@ func (km *KeyManager) handleKeyVersions(
 		slog.String("keyId", key.ID.String()),
 	)
 
-	// Send audit log for rotation detection
-	km.sendRotateAuditLog(ctx, key)
-
 	isPrimary, err := repo.IsPrimaryKey(ctx, km.repo, key)
 	if err != nil {
 		return err
@@ -1827,21 +1791,13 @@ func (km *KeyManager) handleKeyVersions(
 	return nil
 }
 
-func (km *KeyManager) handleKeyStateTransition(ctx context.Context, key *model.Key, oldKeyState cmkapi.KeyState) error {
+func (km *KeyManager) handleKeyStateTransition(ctx context.Context, key *model.Key) error {
 	switch key.State {
 	case cmkapi.KeyStateENABLED:
-		if !IsUnavailableKeyState(oldKeyState) {
-			km.sendEnableAuditLog(ctx, key)
-		}
-
 		return km.sendEnableEvent(ctx, key)
 	case cmkapi.KeyStatePENDINGDELETION:
 		return nil
 	case cmkapi.KeyStateDISABLED:
-		if !IsUnavailableKeyState(oldKeyState) {
-			km.sendDisableAuditLog(ctx, key)
-		}
-
 		return km.sendDisableEvent(ctx, key)
 	default:
 		return nil
@@ -1855,6 +1811,9 @@ func (km *KeyManager) getKeyFromProvider(
 ) (*keymanagement.GetKeyResponse, error) {
 	if provider == nil {
 		return nil, ErrFailedToInitProvider
+	}
+	if key.NativeID == nil || *key.NativeID == "" {
+		return nil, ErrGetProviderKey
 	}
 
 	configValues, err := mergeProviderConfigValuesWithKeyAccessData(provider, key)
@@ -1955,11 +1914,15 @@ func (km *KeyManager) getKeyStateOnSyncError(ctx context.Context, key *model.Key
 		newState = cmkapi.KeyStateUNKNOWN
 	default:
 		log.Warn(
-			ctx, "Failed to sync HYOK key due to unhandled error, keeping existing state",
+			ctx, "Failed to sync key due to unhandled error, keeping existing state",
 			log.ErrorAttr(err),
 		)
 
 		newState = key.State // Keep old state for now, as we cannot decide yet
+	}
+
+	if key.KeyType == cmkapi.KeyTypeBYOK && newState == cmkapi.KeyStateUNKNOWN {
+		return cmkapi.KeyStateERROR
 	}
 
 	return newState
@@ -2003,16 +1966,6 @@ func (km *KeyManager) sendEnableAuditLog(ctx context.Context, key *model.Key) {
 	}
 
 	log.Info(ctx, "Audit log for CMK Enable sent successfully")
-}
-
-func (km *KeyManager) sendRotateAuditLog(ctx context.Context, key *model.Key) {
-	err := km.cmkAuditor.SendCmkRotateAuditLog(ctx, key.ID.String())
-	if err != nil {
-		log.Error(ctx, "Failed to send audit log for CMK Rotate", err)
-		return
-	}
-
-	log.Info(ctx, "Audit log for CMK Rotate sent successfully")
 }
 
 func (km *KeyManager) enableKey(ctx context.Context, key *model.Key) error {

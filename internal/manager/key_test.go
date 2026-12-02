@@ -14,6 +14,7 @@ import (
 	"github.com/openkcm/plugin-sdk/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"google.golang.org/grpc/codes"
 	"gopkg.in/yaml.v3"
 
@@ -29,7 +30,6 @@ import (
 	"github.com/openkcm/cmk/internal/model"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/common"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keymanagement"
-	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keystoremanagement"
 	"github.com/openkcm/cmk/internal/repo"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	"github.com/openkcm/cmk/internal/testutils"
@@ -40,8 +40,6 @@ import (
 const (
 	testRegionUSEast1 = "us-east-1"
 )
-
-var errGrantTrustUnavailable = errors.New("iam not ready")
 
 func keysParams(skip, top int, count bool, orderby *string) repo.Params {
 	return odata.New(
@@ -117,7 +115,7 @@ func SetupKeyTest(t *testing.T, opts ...testplugins.RegistryOption) (
 		"detect_hyok_rotation_" + strings.ToLower(testplugins.Name): true,
 	})
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager,
-		ffManager)
+		ffManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
@@ -224,7 +222,7 @@ func setupKeyTestWithFlags(t *testing.T, flagOverrides map[string]bool, opts ...
 
 	certManager := manager.NewCertificateManager(ctx, r, svcRegistry, cfg)
 	flagManager := newTestFlags(cfg, svcRegistry, flags)
-	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager)
+	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager,
@@ -265,8 +263,8 @@ func setupKeyTestWithFlags(t *testing.T, flagOverrides map[string]bool, opts ...
 
 func createTestSystemManagedKey(t *testing.T, km *manager.KeyManager, r repo.Repo, ctx context.Context, keyConfigID uuid.UUID) *model.Key {
 	t.Helper()
-	// Seed a fully-provisioned DEFAULT_KEYSTORE config so NeedsDefaultKeystoreProvisioning
-	// returns false and the key takes the normal creation path instead of PENDING_CREATION.
+	// Seed a fully-provisioned DEFAULT_KEYSTORE config so GetOrInitProvider succeeds
+	// when SyncPendingCreationKey runs for this key.
 	seedDefaultKeystore(t, r, ctx)
 
 	key := testutils.NewKey(func(k *model.Key) {
@@ -280,12 +278,11 @@ func createTestSystemManagedKey(t *testing.T, km *manager.KeyManager, r repo.Rep
 }
 
 // seedDefaultKeystore persists a fully-provisioned DEFAULT_KEYSTORE config as flat rows so that
-// NeedsDefaultKeystoreProvisioning returns false and BYOK keys take the normal creation
-// path instead of PENDING_CREATION.
+// GetOrInitProvider succeeds when the async sync worker runs.
 func seedDefaultKeystore(t *testing.T, r repo.Repo, ctx context.Context) {
 	t.Helper()
 	//nolint:contextcheck
-	tcm := manager.NewTenantConfigManager(r, testutils.NewTestPlugins(), &config.Config{}, nil, nil)
+	tcm := manager.NewTenantConfigManager(r, testutils.NewTestPlugins(), &config.Config{}, nil, nil, nil)
 	err := tcm.SetKeystoreConfig(ctx, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
 	require.NoError(t, err)
 }
@@ -340,6 +337,7 @@ func createTestBYOKKey(t *testing.T, r repo.Repo, ctx context.Context, keyConfig
 	})
 
 	require.NoError(t, err)
+	provider.KeyStore[keyProvider.KeyID].Status = string(state)
 	key := testutils.NewKey(func(k *model.Key) {
 		k.KeyConfigurationID = keyConfigID
 		k.KeyType = cmkapi.KeyTypeBYOK
@@ -361,8 +359,8 @@ func TestCreate(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Seed a provisioned DEFAULT_KEYSTORE config so NeedsDefaultKeystoreProvisioning returns false
-	// and BYOK keys take the normal creation path through the provider.
+	// Seed a provisioned DEFAULT_KEYSTORE config so GetOrInitProvider succeeds
+	// when the sync worker runs.
 	seedDefaultKeystore(t, r, ctx)
 
 	hyokInfo, err := json.Marshal(testutils.ValidKeystoreAccountInfo)
@@ -384,7 +382,8 @@ func TestCreate(t *testing.T) {
 				})
 			},
 			wantErr:      false,
-			wantNativeID: true,
+			wantNativeID: false,
+			wantState:    cmkapi.KeyStatePENDINGCREATION,
 		},
 		{
 			name: "Invalid provider",
@@ -689,7 +688,8 @@ func TestEditableCryptoData(t *testing.T) {
 
 func TestGet(t *testing.T) {
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
-	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
+	plugin := &failingNTimesKeyManagement{inner: keyProviderPlugin}
+	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
 
 	createdKey := createTestSystemManagedKey(t, km, r, ctx, keyConfig.ID)
 	hyokKey := createTestHYOKKey(t, km, ctx, keyConfig.ID, keyProviderPlugin)
@@ -736,6 +736,62 @@ func TestGet(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should get byok key state from provider", func(t *testing.T) {
+		stored := &model.Key{ID: byokKey.ID}
+		_, err := r.First(ctx, stored, *repo.NewQuery())
+		require.NoError(t, err)
+		require.Equal(t, cmkapi.KeyStatePENDINGIMPORT, stored.State)
+
+		keyProviderPlugin.KeyStore[*byokKey.NativeID].Status = testplugins.EnabledKeyStatus
+		result, err := km.Get(ctx, byokKey.ID)
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.KeyStateENABLED, result.State)
+
+		_, err = r.First(ctx, stored, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.KeyStateENABLED, stored.State)
+	})
+
+	t.Run("HYOK get with missing native ID", func(t *testing.T) {
+		for _, tt := range []struct {
+			name     string
+			nativeID *string
+		}{
+			{name: "nil"},
+			{name: "empty", nativeID: new("")},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				key := createTestHYOKKey(t, km, ctx, keyConfig.ID, keyProviderPlugin)
+				key.NativeID = tt.nativeID
+				require.NoError(t, r.Set(ctx, key, *repo.NewQuery()))
+
+				result, err := km.Get(ctx, key.ID)
+				require.NoError(t, err)
+				assert.Equal(t, cmkapi.KeyStateUNKNOWN, result.State)
+
+				stored := &model.Key{ID: key.ID}
+				_, err = r.First(ctx, stored, *repo.NewQuery())
+				require.NoError(t, err)
+				assert.Equal(t, cmkapi.KeyStateUNKNOWN, stored.State)
+			})
+		}
+	})
+
+	t.Run("BYOK get persists ERROR when provider get fails", func(t *testing.T) {
+		key := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED, keyProviderPlugin)
+		plugin.getErr = grpcstatus.Error(codes.Unavailable, "keystore unavailable")
+		t.Cleanup(func() { plugin.getErr = nil })
+
+		result, err := km.Get(ctx, key.ID)
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.KeyStateERROR, result.State)
+
+		stored := &model.Key{ID: key.ID}
+		_, err = r.First(ctx, stored, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.KeyStateERROR, stored.State)
+	})
 }
 
 func TestHYOKSync(t *testing.T) {
@@ -1006,6 +1062,7 @@ func TestList(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
+	seedDefaultKeystore(t, r, ctx)
 	createdKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED, keyProviderPlugin)
 
 	tests := []struct {
@@ -1207,19 +1264,13 @@ func TestUpdate(t *testing.T) {
 			ctx, uuid.NewString(), []string{freshKeyConfig.AdminGroup.IAMIdentifier},
 		)
 
-		byokKey := testutils.NewKey(func(k *model.Key) {
-			k.KeyConfigurationID = freshKeyConfig.ID
-			k.KeyType = constants.KeyTypeBYOK
-			k.State = cmkapi.KeyStatePENDINGIMPORT
-		})
-		created, err := km.Create(localCtx, byokKey)
-		require.NoError(t, err)
+		byokKey := createTestBYOKKey(t, r, localCtx, freshKeyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
 		for _, enabled := range []bool{true, false} {
-			_, err := km.UpdateKey(localCtx, created.ID, cmkapi.KeyPatch{Enabled: new(enabled)})
+			_, err := km.UpdateKey(localCtx, byokKey.ID, cmkapi.KeyPatch{Enabled: new(enabled)})
 			assert.ErrorIs(t, err, manager.ErrPendingImportStateNotEditable)
 
-			unchanged, getErr := km.Get(localCtx, created.ID)
+			unchanged, getErr := km.Get(localCtx, byokKey.ID)
 			assert.NoError(t, getErr)
 			assert.Equal(t, cmkapi.KeyStatePENDINGIMPORT, unchanged.State)
 		}
@@ -1275,28 +1326,37 @@ func TestDelete(t *testing.T) {
 
 	testutils.CreateTestEntities(ctx, t, r, pendingImportPrimaryKey, keyConfigPendingPrimary, pendingSys)
 
-	// Regression guard: an ENABLED primary key with a connected system must still be rejected,
-	// not just PENDING_IMPORT ones.
 	enabledPrimaryID := uuid.New()
 	keyConfigEnabledPrimary := testutils.NewKeyConfig(func(k *model.KeyConfiguration) {
 		k.PrimaryKeyID = new(enabledPrimaryID)
+		k.AdminGroup = keyConfig.AdminGroup
 	})
 	enabledSys := testutils.NewSystem(func(s *model.System) {
 		s.KeyConfigurationID = new(keyConfigEnabledPrimary.ID)
 	})
+	enabledProviderKey, err := keyProviderPlugin.CreateKey(ctx, &keymanagement.CreateKeyRequest{KeyType: keymanagement.BYOK})
+	require.NoError(t, err)
+	keyProviderPlugin.KeyStore[enabledProviderKey.KeyID].Status = testplugins.EnabledKeyStatus
 	enabledPrimaryKey := testutils.NewKey(func(k *model.Key) {
 		k.ID = enabledPrimaryID
 		k.KeyConfigurationID = keyConfigEnabledPrimary.ID
 		k.KeyType = constants.KeyTypeBYOK
 		k.State = cmkapi.KeyStateENABLED
+		k.NativeID = &enabledProviderKey.KeyID
 	})
 
 	testutils.CreateTestEntities(ctx, t, r, enabledPrimaryKey, keyConfigEnabledPrimary, enabledSys)
+
+	enabledBYOK := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED, keyProviderPlugin)
+	disabledBYOK := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateDISABLED, keyProviderPlugin)
+	pendingCreationBYOK := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGCREATION, keyProviderPlugin)
+	errorBYOK := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateERROR, keyProviderPlugin)
 
 	tests := []struct {
 		name      string
 		key       *model.Key
 		wantErr   bool
+		wantErrIs error
 		isPrimary bool
 	}{
 		{
@@ -1321,9 +1381,32 @@ func TestDelete(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "Should fail on delete ENABLED BYOK primary with connected systems",
-			key:     enabledPrimaryKey,
-			wantErr: true,
+			name:      "Should fail on delete ENABLED BYOK primary regardless of connected systems",
+			key:       enabledPrimaryKey,
+			wantErr:   true,
+			wantErrIs: manager.ErrKeyStateNotDeletable,
+		},
+		{
+			name:      "Should fail on delete ENABLED BYOK key",
+			key:       enabledBYOK,
+			wantErr:   true,
+			wantErrIs: manager.ErrKeyStateNotDeletable,
+		},
+		{
+			name:      "Should fail on delete DISABLED BYOK key",
+			key:       disabledBYOK,
+			wantErr:   true,
+			wantErrIs: manager.ErrKeyStateNotDeletable,
+		},
+		{
+			name:    "Should delete PENDING_CREATION BYOK key",
+			key:     pendingCreationBYOK,
+			wantErr: false,
+		},
+		{
+			name:    "Should delete ERROR BYOK key",
+			key:     errorBYOK,
+			wantErr: false,
 		},
 		{
 			name:    "DeleteExistingBYOKKey",
@@ -1343,6 +1426,9 @@ func TestDelete(t *testing.T) {
 
 			if tt.wantErr {
 				assert.Error(t, err)
+				if tt.wantErrIs != nil {
+					assert.ErrorIs(t, err, tt.wantErrIs)
+				}
 			} else {
 				assert.NoError(t, err)
 				_, err := km.Get(ctx, tt.key.ID)
@@ -1368,6 +1454,7 @@ func TestDelete(t *testing.T) {
 		primaryKey := testutils.NewKey(func(k *model.Key) {
 			k.ID = primaryID
 			k.KeyConfigurationID = danglingConfig.ID
+			k.State = cmkapi.KeyStatePENDINGCREATION
 			// No provider-side key to remove; keep the test focused on clearing the FK pointer.
 			k.NativeID = nil
 		})
@@ -1714,7 +1801,7 @@ func TestKeyRotationTime(t *testing.T) {
 		"detect_hyok_rotation_" + strings.ToLower(testplugins.Name): true,
 	})
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager,
-		flagManager)
+		flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
@@ -2192,6 +2279,7 @@ type failingNTimesKeyManagement struct {
 	failCount int
 	callCount int
 	failErr   error
+	getErr    error
 }
 
 var _ keymanagement.KeyManagement = (*failingNTimesKeyManagement)(nil)
@@ -2206,6 +2294,9 @@ func (f *failingNTimesKeyManagement) ServiceInfo() api.Info {
 }
 
 func (f *failingNTimesKeyManagement) GetKey(ctx context.Context, req *keymanagement.GetKeyRequest) (*keymanagement.GetKeyResponse, error) {
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
 	return f.inner.GetKey(ctx, req)
 }
 
@@ -2266,6 +2357,21 @@ func TestCreateManagedProviderKeyRetry(t *testing.T) {
 	*manager.CreateKeyMaxDelay = 0
 	t.Cleanup(func() { *manager.CreateKeyMaxDelay = originalMax })
 
+	// createPendingKey persists a BYOK key in PENDING_CREATION and seeds a provisioned keystore,
+	// placing the system in the state the async worker operates on.
+	createPendingKey := func(t *testing.T, r repo.Repo, ctx context.Context, keyConfigID uuid.UUID) *model.Key {
+		t.Helper()
+		seedDefaultKeystore(t, r, ctx)
+		key := testutils.NewKey(func(k *model.Key) {
+			k.KeyConfigurationID = keyConfigID
+			k.KeyType = constants.KeyTypeBYOK
+			k.State = cmkapi.KeyStatePENDINGCREATION
+			k.NativeID = nil
+		})
+		testutils.CreateTestEntities(ctx, t, r, key)
+		return key
+	}
+
 	t.Run("succeeds on second attempt after one auth failure", func(t *testing.T) {
 		plugin := &failingNTimesKeyManagement{
 			inner:     testplugins.NewTestKeyManagement(true, true),
@@ -2273,20 +2379,19 @@ func TestCreateManagedProviderKeyRetry(t *testing.T) {
 			failErr:   keymanagement.ErrProviderAuthenticationFailed,
 		}
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		key := createPendingKey(t, r, ctx, keyConfig.ID)
 
-		// Seed a provisioned DEFAULT_KEYSTORE config so NeedsDefaultKeystoreProvisioning returns false.
-		seedDefaultKeystore(t, r, ctx)
-
-		key := testutils.NewKey(func(k *model.Key) {
-			k.KeyConfigurationID = keyConfig.ID
-		})
-
-		result, err := km.Create(ctx, key)
+		err := km.SyncPendingCreationKey(ctx, key.ID)
 
 		require.NoError(t, err)
-		require.NotNil(t, result)
-		assert.NotNil(t, result.NativeID)
 		assert.Equal(t, 1, plugin.callCount, "expected exactly one failure before success")
+
+		dbKey := &model.Key{ID: key.ID}
+		found, dbErr := r.First(ctx, dbKey, *repo.NewQuery())
+		require.NoError(t, dbErr)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStatePENDINGIMPORT, dbKey.State)
+		assert.NotNil(t, dbKey.NativeID)
 	})
 
 	t.Run("fails after exhausting all retry attempts", func(t *testing.T) {
@@ -2297,18 +2402,11 @@ func TestCreateManagedProviderKeyRetry(t *testing.T) {
 			failErr:   keymanagement.ErrProviderAuthenticationFailed,
 		}
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		key := createPendingKey(t, r, ctx, keyConfig.ID)
 
-		// Seed a provisioned DEFAULT_KEYSTORE config so NeedsDefaultKeystoreProvisioning returns false.
-		seedDefaultKeystore(t, r, ctx)
-
-		key := testutils.NewKey(func(k *model.Key) {
-			k.KeyConfigurationID = keyConfig.ID
-		})
-
-		result, err := km.Create(ctx, key)
+		err := km.SyncPendingCreationKey(ctx, key.ID)
 
 		assert.Error(t, err)
-		assert.Nil(t, result)
 		assert.ErrorIs(t, err, keymanagement.ErrProviderAuthenticationFailed)
 	})
 
@@ -2319,28 +2417,19 @@ func TestCreateManagedProviderKeyRetry(t *testing.T) {
 			failErr:   errNonAuthTest,
 		}
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		key := createPendingKey(t, r, ctx, keyConfig.ID)
 
-		// Seed a provisioned DEFAULT_KEYSTORE config so NeedsDefaultKeystoreProvisioning returns false.
-		seedDefaultKeystore(t, r, ctx)
-
-		key := testutils.NewKey(func(k *model.Key) {
-			k.KeyConfigurationID = keyConfig.ID
-		})
-
-		result, err := km.Create(ctx, key)
+		err := km.SyncPendingCreationKey(ctx, key.ID)
 
 		assert.Error(t, err)
-		assert.Nil(t, result)
 		assert.Equal(t, 1, plugin.callCount, "expected only one attempt for non-auth error")
 	})
 }
 
 func TestCreateBYOKPendingCreation(t *testing.T) {
-	// SetupKeyTest does not pre-populate the tenant's default keystore config
-	// (only the pool entry), so NeedsDefaultKeystoreProvisioning returns true.
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
-	t.Run("BYOK key is created in PENDING_CREATION when provisioning not done", func(t *testing.T) {
+	t.Run("BYOK key is always created in PENDING_CREATION", func(t *testing.T) {
 		// Arrange
 		key := testutils.NewKey(func(k *model.Key) {
 			k.KeyConfigurationID = keyConfig.ID
@@ -2393,20 +2482,10 @@ func TestCreateBYOKPendingCreation(t *testing.T) {
 		require.True(t, found)
 		assert.Nil(t, kc.PrimaryKeyID, "PENDING_CREATION key must not become primary")
 	})
-}
 
-func TestCreateBYOKPendingCreationOnGrantTrustFailure(t *testing.T) {
-	failingKSM := &failingGrantTrustKeystoreManagement{err: errGrantTrustUnavailable}
-
-	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
-	km, r, ctx, keyConfig, _ := SetupKeyTest(t,
-		testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin),
-		testplugins.WithKeystoreManagement(testplugins.Name, failingKSM),
-	)
-
-	t.Run("falls into PENDING_CREATION when GrantTrust(CRYPTO) fails", func(t *testing.T) {
-		// Arrange: seed a provisioned keystore so NeedsDefaultKeystoreProvisioning returns false,
-		// but CryptoAccessData is nil — GrantTrust(CRYPTO) will run and fail.
+	t.Run("BYOK key goes to PENDING_CREATION even when provisioning is already complete", func(t *testing.T) {
+		// Arrange: seed a provisioned keystore. Under the old code this would have triggered
+		// synchronous provider key creation; under the new code it still goes to PENDING_CREATION.
 		seedDefaultKeystore(t, r, ctx)
 
 		key := testutils.NewKey(func(k *model.Key) {
@@ -2417,131 +2496,18 @@ func TestCreateBYOKPendingCreationOnGrantTrustFailure(t *testing.T) {
 		// Act
 		result, err := km.Create(ctx, key)
 
-		// Assert: key saved as PENDING_CREATION, no error returned to caller
+		// Assert
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		assert.Equal(t, cmkapi.KeyStatePENDINGCREATION, result.State)
-		assert.Nil(t, result.NativeID)
+		assert.Nil(t, result.NativeID, "NativeID must be nil until async worker creates the provider key")
 
 		dbKey := &model.Key{ID: result.ID}
-		found, dbErr := r.First(ctx, dbKey, *repo.NewQuery())
-		require.NoError(t, dbErr)
-		require.True(t, found)
-		assert.Equal(t, cmkapi.KeyStatePENDINGCREATION, dbKey.State)
-	})
-
-	t.Run("falls into PENDING_CREATION even when request context is canceled mid-GrantTrust", func(t *testing.T) {
-		// Arrange: simulate a gateway timeout that cancels the context while GrantTrust is in flight.
-		// The mock cancels the context inside GrantTrust before returning the error, replicating
-		// what happens when a gateway timeout fires while the gRPC call is in progress.
-		//
-		// We need a fresh km/db because the cancelingGrantTrustKeystoreManagement holds a cancel
-		// func that must be derived from ctx2 (the tenant-bound context for this manager).
-		// The cancel func is wired after SetupKeyTest so it captures ctx2.
-		var cancelFn context.CancelFunc
-		cancelingKSM := &cancelingGrantTrustKeystoreManagement{cancelFn: &cancelFn}
-		km2, r2, ctx2, keyConfig2, _ := SetupKeyTest(t,
-			testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin),
-			testplugins.WithKeystoreManagement(testplugins.Name, cancelingKSM),
-		)
-		seedDefaultKeystore(t, r2, ctx2)
-
-		cancelCtx, cancel := context.WithCancel(ctx2)
-		cancelFn = cancel
-
-		key := testutils.NewKey(func(k *model.Key) {
-			k.KeyConfigurationID = keyConfig2.ID
-			k.KeyType = constants.KeyTypeBYOK
-		})
-
-		// Act
-		result, err := km2.Create(cancelCtx, key)
-
-		// Assert: DB write succeeds via detached context despite canceled request context
+		found, err := r.First(ctx, dbKey, *repo.NewQuery())
 		require.NoError(t, err)
-		require.NotNil(t, result)
-		assert.Equal(t, cmkapi.KeyStatePENDINGCREATION, result.State)
-
-		dbKey := &model.Key{ID: result.ID}
-		found, dbErr := r2.First(ctx2, dbKey, *repo.NewQuery())
-		require.NoError(t, dbErr)
 		require.True(t, found)
 		assert.Equal(t, cmkapi.KeyStatePENDINGCREATION, dbKey.State)
 	})
-}
-
-// failingGrantTrustKeystoreManagement is a test double that returns an error on GrantTrust.
-type failingGrantTrustKeystoreManagement struct {
-	err error
-}
-
-var _ keystoremanagement.KeystoreManagement = (*failingGrantTrustKeystoreManagement)(nil)
-
-func (f *failingGrantTrustKeystoreManagement) ServiceInfo() api.Info {
-	return testplugins.NewTestKeystoreManagement().ServiceInfo()
-}
-
-func (f *failingGrantTrustKeystoreManagement) CreateKeystore(
-	ctx context.Context, req *keystoremanagement.CreateKeystoreRequest,
-) (*keystoremanagement.CreateKeystoreResponse, error) {
-	return testplugins.NewTestKeystoreManagement().CreateKeystore(ctx, req)
-}
-
-func (f *failingGrantTrustKeystoreManagement) DeleteKeystore(
-	ctx context.Context, req *keystoremanagement.DeleteKeystoreRequest,
-) (*keystoremanagement.DeleteKeystoreResponse, error) {
-	return testplugins.NewTestKeystoreManagement().DeleteKeystore(ctx, req)
-}
-
-func (f *failingGrantTrustKeystoreManagement) GrantTrust(
-	_ context.Context, _ *keystoremanagement.GrantTrustRequest,
-) (*keystoremanagement.GrantTrustResponse, error) {
-	return nil, f.err
-}
-
-func (f *failingGrantTrustKeystoreManagement) RemoveTrust(
-	ctx context.Context, req *keystoremanagement.RemoveTrustRequest,
-) (*keystoremanagement.RemoveTrustResponse, error) {
-	return testplugins.NewTestKeystoreManagement().RemoveTrust(ctx, req)
-}
-
-// cancelingGrantTrustKeystoreManagement cancels the context inside GrantTrust before returning,
-// simulating a gateway timeout that fires while the RPC is in flight.
-type cancelingGrantTrustKeystoreManagement struct {
-	cancelFn *context.CancelFunc
-}
-
-var _ keystoremanagement.KeystoreManagement = (*cancelingGrantTrustKeystoreManagement)(nil)
-
-func (c *cancelingGrantTrustKeystoreManagement) ServiceInfo() api.Info {
-	return testplugins.NewTestKeystoreManagement().ServiceInfo()
-}
-
-func (c *cancelingGrantTrustKeystoreManagement) CreateKeystore(
-	ctx context.Context, req *keystoremanagement.CreateKeystoreRequest,
-) (*keystoremanagement.CreateKeystoreResponse, error) {
-	return testplugins.NewTestKeystoreManagement().CreateKeystore(ctx, req)
-}
-
-func (c *cancelingGrantTrustKeystoreManagement) DeleteKeystore(
-	ctx context.Context, req *keystoremanagement.DeleteKeystoreRequest,
-) (*keystoremanagement.DeleteKeystoreResponse, error) {
-	return testplugins.NewTestKeystoreManagement().DeleteKeystore(ctx, req)
-}
-
-func (c *cancelingGrantTrustKeystoreManagement) GrantTrust(
-	_ context.Context, _ *keystoremanagement.GrantTrustRequest,
-) (*keystoremanagement.GrantTrustResponse, error) {
-	if c.cancelFn != nil && *c.cancelFn != nil {
-		(*c.cancelFn)()
-	}
-	return nil, context.Canceled
-}
-
-func (c *cancelingGrantTrustKeystoreManagement) RemoveTrust(
-	ctx context.Context, req *keystoremanagement.RemoveTrustRequest,
-) (*keystoremanagement.RemoveTrustResponse, error) {
-	return testplugins.NewTestKeystoreManagement().RemoveTrust(ctx, req)
 }
 
 func TestUpdateKeyPendingCreationGuard(t *testing.T) {
@@ -2790,7 +2756,7 @@ func TestEnqueuePendingStateSync(t *testing.T) {
 			k.KeyConfigurationID = keyConfig.ID
 			k.KeyType = constants.KeyTypeBYOK
 		})
-		// NeedsDefaultKeystoreProvisioning returns true (no stored config) → triggers enqueue.
+		// Create triggers PENDING_CREATION and enqueues a sync task.
 		_, err := km.Create(ctx, newKey)
 		require.NoError(t, err)
 
@@ -2875,7 +2841,7 @@ func SetupKeyTestWithAsyncClient(
 		"enable_hyok_" + strings.ToLower(testplugins.Name):          true,
 		"detect_hyok_rotation_" + strings.ToLower(testplugins.Name): true,
 	})
-	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager)
+	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
@@ -3154,7 +3120,7 @@ func TestCreateHYOKPendingRegistration_KeyLimitEnforced(t *testing.T) {
 	flagManager := newTestFlags(cfg, svcRegistry, map[string]bool{
 		"enable_hyok_" + strings.ToLower(testplugins.Name): true,
 	})
-	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager)
+	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
 	tagManager := manager.NewTagManager(r)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, tenantConfigManager)
@@ -3527,4 +3493,162 @@ func TestGetKeysPrimaryFirstAcrossPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, explicit, 4)
 	assert.Equal(t, primaryKey.ID, explicit[3].ID)
+}
+
+type countingAuditLogger struct {
+	count  int
+	byType map[string]int
+}
+
+func (c *countingAuditLogger) SendEvent(logs plog.Logs) error {
+	c.count++
+	if c.byType == nil {
+		c.byType = map[string]int{}
+	}
+	rl := logs.ResourceLogs()
+	for i := range rl.Len() {
+		sl := rl.At(i).ScopeLogs()
+		for j := range sl.Len() {
+			lr := sl.At(j).LogRecords()
+			for k := range lr.Len() {
+				if v, ok := lr.At(k).Attributes().Get("eventType"); ok {
+					c.byType[v.Str()]++
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (c *countingAuditLogger) Close(_ context.Context) error {
+	return nil
+}
+
+func TestHYOKStateChangeEmitsNoAuditLog(t *testing.T) {
+	const nativeID = "mock-key/11111111"
+
+	t.Run("observed disable and rotation update state without emitting audit logs", func(t *testing.T) {
+		plugin := newHYOKPlugin()
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		spy := &countingAuditLogger{}
+		km.SetAuditorForTest(auditor.NewWithLogger(spy))
+
+		key := createTestHYOKKeyDirect(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED)
+
+		plugin.KeyStore[nativeID].Status = testplugins.DisabledKeyStatus
+		require.NoError(t, km.SyncHYOKKeys(ctx))
+
+		dbKey := &model.Key{ID: key.ID}
+		found, err := r.First(ctx, dbKey, *repo.NewQuery())
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStateDISABLED, dbKey.State,
+			"observed disable must still update the stored state")
+
+		plugin.KeyStore[nativeID].Status = testplugins.EnabledKeyStatus
+		rotatedAt := time.Now().UTC()
+		require.NoError(t, plugin.RotateKey(nativeID, "version1", &rotatedAt))
+		require.NoError(t, km.SyncHYOKKeys(ctx))
+
+		var versions []model.KeyVersion
+		require.NoError(t, r.List(ctx, model.KeyVersion{}, &versions,
+			*repo.NewQuery().Where(repo.NewCompositeKeyGroup(
+				repo.NewCompositeKey().Where(repo.KeyIDField, key.ID)))))
+		assert.GreaterOrEqual(t, len(versions), 1, "detected rotation must still record a key version")
+
+		assert.Zero(t, spy.count, "CMK must not emit any audit log for HYOK state changes or rotation")
+	})
+
+	t.Run("BYOK disable still emits an audit log", func(t *testing.T) {
+		byokPlugin := testplugins.NewTestKeyManagement(true, true)
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, byokPlugin))
+		spy := &countingAuditLogger{}
+		km.SetAuditorForTest(auditor.NewWithLogger(spy))
+
+		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED, byokPlugin)
+
+		updated, err := km.UpdateKey(ctx, byokKey.ID, cmkapi.KeyPatch{Enabled: new(false)})
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.KeyStateDISABLED, updated.State)
+		assert.Positive(t, spy.count, "BYOK disable must still emit a CMKDisable audit log")
+	})
+}
+
+func TestCmkCreateEmittedOnPendingTransition(t *testing.T) {
+	t.Run("BYOK emits cmkCreate on transition to PENDING_IMPORT, not at request time", func(t *testing.T) {
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t)
+		spy := &countingAuditLogger{}
+		km.SetAuditorForTest(auditor.NewWithLogger(spy))
+
+		key := testutils.NewKey(func(k *model.Key) {
+			k.KeyConfigurationID = keyConfig.ID
+			k.KeyType = constants.KeyTypeBYOK
+			k.State = cmkapi.KeyStatePENDINGCREATION
+		})
+		testutils.CreateTestEntities(ctx, t, r, key)
+		seedDefaultKeystore(t, r, ctx)
+
+		assert.Zero(t, spy.byType["cmkCreate"], "no cmkCreate while still PENDING_CREATION")
+
+		require.NoError(t, km.SyncPendingCreationKey(ctx, key.ID))
+
+		dbKey := &model.Key{ID: key.ID}
+		found, err := r.First(ctx, dbKey, *repo.NewQuery())
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStatePENDINGIMPORT, dbKey.State)
+		assert.Equal(t, 1, spy.byType["cmkCreate"], "exactly one cmkCreate on PENDING_CREATION→PENDING_IMPORT")
+	})
+
+	t.Run("HYOK emits cmkCreate on transition to ENABLED, not at request time", func(t *testing.T) {
+		plugin := newHYOKPlugin()
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
+		spy := &countingAuditLogger{}
+		km.SetAuditorForTest(auditor.NewWithLogger(spy))
+
+		key := createTestHYOKKeyDirect(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGREGISTRATION)
+
+		assert.Zero(t, spy.byType["cmkCreate"], "no cmkCreate while still PENDING_REGISTRATION")
+
+		require.NoError(t, km.SyncPendingRegistrationKey(ctx, key.ID))
+
+		dbKey := &model.Key{ID: key.ID}
+		found, err := r.First(ctx, dbKey, *repo.NewQuery())
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStateENABLED, dbKey.State)
+		assert.Equal(t, 1, spy.byType["cmkCreate"], "exactly one cmkCreate on PENDING_REGISTRATION→ENABLED")
+	})
+
+	t.Run("no cmkCreate when HYOK provisioning fails", func(t *testing.T) {
+		km, r, ctx, keyConfig, _ := SetupKeyTest(t)
+		spy := &countingAuditLogger{}
+		km.SetAuditorForTest(auditor.NewWithLogger(spy))
+
+		hyokInfo, err := json.Marshal(testutils.ValidKeystoreAccountInfo)
+		require.NoError(t, err)
+		cryptoAccessData := model.KeyAccessData{"crypto-1": {AdditionalProperties: map[string]any{"someKey": "someValue"}}}
+		cryptoBytes, err := json.Marshal(cryptoAccessData)
+		require.NoError(t, err)
+
+		key := testutils.NewKey(func(k *model.Key) {
+			k.KeyConfigurationID = keyConfig.ID
+			k.KeyType = cmkapi.KeyTypeHYOK
+			k.State = cmkapi.KeyStatePENDINGREGISTRATION
+			k.NativeID = new("mock-key/nonexistent")
+			k.ManagementAccessData = hyokInfo
+			k.Provider = providerTest
+			k.CryptoAccessData = cryptoBytes
+		})
+		testutils.CreateTestEntities(ctx, t, r, key)
+
+		require.NoError(t, km.SyncPendingRegistrationKey(ctx, key.ID))
+
+		dbKey := &model.Key{ID: key.ID}
+		found, dbErr := r.First(ctx, dbKey, *repo.NewQuery())
+		require.NoError(t, dbErr)
+		require.True(t, found)
+		assert.Equal(t, cmkapi.KeyStateERROR, dbKey.State)
+		assert.Zero(t, spy.byType["cmkCreate"], "a key that never provisions must not emit cmkCreate")
+	})
 }

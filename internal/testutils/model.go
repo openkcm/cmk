@@ -66,7 +66,7 @@ func NewSystem(m func(*model.System)) *model.System {
 			ID:         uuid.New(),
 			Identifier: uuid.NewString(),
 			Region:     uuid.NewString(),
-			Type:       model.SystemTypeSYSTEM,
+			Type:       "SYSTEM",
 			Properties: make(map[string]string),
 		}
 	})
@@ -358,4 +358,27 @@ func NewDefaultWorkflowConfig(enabled bool) *model.WorkflowConfig {
 		ExpiryPeriodDays:              constants.DefaultExpiryPeriodDays,
 		MaxAllowedExpiryPeriodDays:    constants.MaxAllowedExpiryPeriodDays,
 	}
+}
+
+func NewWorkflowKeyConfiguration(m func(*model.WorkflowKeyConfiguration)) *model.WorkflowKeyConfiguration {
+	mut := NewMutator(func() model.WorkflowKeyConfiguration {
+		return model.WorkflowKeyConfiguration{
+			ID:                 uuid.New(),
+			WorkflowID:         uuid.New(),
+			KeyConfigurationID: uuid.New(),
+		}
+	})
+
+	return new(mut(m))
+}
+
+func NewReplicaKey(m func(*model.ReplicaKey)) *model.ReplicaKey {
+	mut := NewMutator(func() model.ReplicaKey {
+		return model.ReplicaKey{
+			ID:       uuid.New(),
+			NativeID: uuid.NewString(),
+		}
+	})
+
+	return new(mut(m))
 }

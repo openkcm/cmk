@@ -188,6 +188,37 @@ func TestWorkflow_Description(t *testing.T) {
 	}
 }
 
+func TestWorkflow_DescriptionWith(t *testing.T) {
+	t.Run("uses supplied name without IDM call", func(t *testing.T) {
+		wf := model.Workflow{
+			ID:           uuid.New(),
+			InitiatorID:  "user-123",
+			ArtifactType: model.WorkflowArtifactTypeKey,
+			ActionType:   model.WorkflowActionTypeDelete,
+			ArtifactName: new("my-key"),
+		}
+		assert.Equal(t, "user-123 requested approval to Delete Key: 'my-key'.", wf.DescriptionWith("user-123"))
+	})
+
+	t.Run("system artifact with initiator name", func(t *testing.T) {
+		name := "prod-system"
+		wf := model.Workflow{
+			ID:           uuid.New(),
+			InitiatorID:  "user-456",
+			ArtifactType: model.WorkflowArtifactTypeSystem,
+			ActionType:   model.WorkflowActionTypeUnlink,
+			ArtifactName: &name,
+		}
+		assert.Equal(t, "Alice requested approval to Disconnect System: 'prod-system'.", wf.DescriptionWith("Alice"))
+	})
+}
+
+func TestAssigneeRole_DisplayName(t *testing.T) {
+	assert.Equal(t, "Approve", model.AssigneeRoleApprover.DisplayName())
+	assert.Equal(t, "Confirm", model.AssigneeRoleInitiator.DisplayName())
+	assert.Equal(t, "UNKNOWN", model.AssigneeRole("UNKNOWN").DisplayName())
+}
+
 func TestWorkflowState_Valid(t *testing.T) {
 	assert.True(t, model.WorkflowStateInitial.Valid())
 	assert.False(t, model.WorkflowState("").Valid())

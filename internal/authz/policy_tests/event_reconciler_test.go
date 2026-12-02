@@ -45,7 +45,7 @@ func TestEventReconciler_AuthzPolicy(t *testing.T) {
 
 	cfg := &config.Config{Database: dbCfg}
 	svcRegistry := testutils.NewTestPlugins()
-	tcm := manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, nil, nil)
+	tcm := manager.NewTenantConfigManager(authzRepo, svcRegistry, cfg, nil, nil, nil)
 
 	reconciler, err := eventprocessor.NewCryptoReconciler(
 		t.Context(), cfg, authzRepo, svcRegistry, nil, tcm)
@@ -93,6 +93,17 @@ func TestEventReconciler_AuthzPolicy(t *testing.T) {
 			Order(repo.OrderField{Field: repo.RotatedField, Direction: repo.Desc})
 		_, err = authzRepo.First(ctx, &got, *query)
 		assert.NoError(t, err)
+	})
+
+	t.Run("InternalEventReconcilerRole allows reading default keystore config", func(t *testing.T) {
+		seedRepo := sql.NewRepository(db)
+		seedManager := manager.NewTenantConfigManager(seedRepo, svcRegistry, cfg, nil, nil, nil)
+		seedCtx := cmkcontext.CreateTenantContext(ctx, tenant)
+		require.NoError(t, seedManager.SetKeystoreConfig(seedCtx, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {})))
+
+		_, found, err := tcm.GetStoredDefaultKeystoreConfig(ctx)
+		assert.NoError(t, err)
+		assert.True(t, found)
 	})
 
 	t.Run("InternalEventReconcilerRole allows Event:Update and Event:Delete", func(t *testing.T) {

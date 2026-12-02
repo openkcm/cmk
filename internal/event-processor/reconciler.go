@@ -26,6 +26,7 @@ import (
 	_ "github.com/openkcm/cmk/internal/multitenancy/postgres"
 	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
 	"github.com/openkcm/cmk/internal/repo"
+	"github.com/openkcm/cmk/utils/crypto"
 )
 
 const (
@@ -139,6 +140,14 @@ func NewCryptoReconciler(
 		orbital.WithJobDoneEventFunc(reconciler.jobDoneFunc),
 		orbital.WithJobFailedEventFunc(reconciler.jobFailedFunc),
 		orbital.WithJobCanceledEventFunc(reconciler.jobCanceledFunc),
+	}
+
+	mc, err := orbital.NewMetricCollector(otel.GetMeterProvider())
+	if err != nil {
+		log.Error(ctx, "Failed to initiate metric collector for event-processor", err)
+	}
+	if mc != nil {
+		managerOpts = append(managerOpts, orbital.WithManagerMetrics(mc))
 	}
 
 	manager, err := orbital.NewManager(orbRepo, reconciler.resolveTasks(), managerOpts...)
@@ -324,6 +333,20 @@ func createAMQPTargets(ctx context.Context, cfg *config.EventProcessor) (map[str
 	}
 
 	for _, r := range cfg.Targets {
+		target := orbital.TargetManager{}
+		if cfg.Signing.Enabled {
+			signer, verifier, err := crypto.NewSinatureHandler(cfg.Signing.SigningKey, r.TrustedKeys)
+			if err != nil {
+				return nil, err
+			}
+			handler, err := orbital.NewInitiatorSignatureHandler(signer, verifier)
+			if err != nil {
+				return nil, err
+			}
+			target.Signer = handler
+			target.Verifier = handler
+			target.MustCheckSignature = true
+		}
 		connInfo := amqp.ConnectionInfo{
 			URL:    r.AMQP.URL,
 			Target: r.AMQP.Target,
@@ -335,9 +358,8 @@ func createAMQPTargets(ctx context.Context, cfg *config.EventProcessor) (map[str
 			return nil, fmt.Errorf("failed to create AMQP client for responder %s: %w", r.Region, err)
 		}
 
-		targets[r.Region] = orbital.TargetManager{
-			Client: client,
-		}
+		target.Client = client
+		targets[r.Region] = target
 	}
 
 	return targets, nil

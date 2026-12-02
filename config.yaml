@@ -253,10 +253,13 @@ keystorePool:
       technicalName: us
 certificates:
   rootCertURL: https://aia.pki.co.example.com/aia/EXAMPLE%20Cloud%20Root%20CA.crt
-  validityDays: 30
-  rotationThresholdDays: 7
+  validityDays: 7
+  rotationThresholdDays: 3
 
 tenantManager:
+  # Local development Registry is unsigned; enable signing with keys in production.
+  signing:
+    enabled: false
   secretRef:
     type: insecure
   amqp:

@@ -123,12 +123,14 @@ func setupTest(t *testing.T) tester {
 			mappingv1.RegisterServiceServer(s, mappingService)
 		},
 	)
-	clientsFactory, err := clients.NewFactory(config.Services{
-		Registry: &commoncfg.GRPCClient{
-			Enabled: true,
-			Address: grpcClient.Target(),
-			SecretRef: &commoncfg.SecretRef{
-				Type: commoncfg.InsecureSecretType,
+	clientsFactory, err := clients.NewFactory(&config.Config{
+		Services: config.Services{
+			Registry: &commoncfg.GRPCClient{
+				Enabled: true,
+				Address: grpcClient.Target(),
+				SecretRef: &commoncfg.SecretRef{
+					Type: commoncfg.InsecureSecretType,
+				},
 			},
 		},
 	})
@@ -138,7 +140,7 @@ func setupTest(t *testing.T) tester {
 
 	reconcilerCtx, cancelFunc := context.WithCancel(t.Context())
 
-	tcm := manager.NewTenantConfigManager(r, svcRegistry, &cfg, nil, nil)
+	tcm := manager.NewTenantConfigManager(r, svcRegistry, &cfg, nil, nil, nil)
 	reconciler, err := eventprocessor.NewCryptoReconciler(
 		reconcilerCtx,
 		&cfg,

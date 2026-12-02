@@ -97,12 +97,14 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 		},
 	)
 
-	clientsFactory, err := clients.NewFactory(config.Services{
-		Registry: &commoncfg.GRPCClient{
-			Enabled: true,
-			Address: grpcClient.Target(),
-			SecretRef: &commoncfg.SecretRef{
-				Type: commoncfg.InsecureSecretType,
+	clientsFactory, err := clients.NewFactory(&config.Config{
+		Services: config.Services{
+			Registry: &commoncfg.GRPCClient{
+				Enabled: true,
+				Address: grpcClient.Target(),
+				SecretRef: &commoncfg.SecretRef{
+					Type: commoncfg.InsecureSecretType,
+				},
 			},
 		},
 	})
@@ -118,12 +120,13 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 		cfg,
 		kcm,
 		um,
+		nil,
 	)
 
 	km := manager.NewKeyManager(
 		r,
 		svcRegistry,
-		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil),
+		manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil),
 		kcm,
 		um,
 		cm,

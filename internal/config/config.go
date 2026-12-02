@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/openkcm/common-sdk/pkg/commoncfg"
@@ -13,11 +14,12 @@ import (
 )
 
 var (
-	ErrConfigurationValuesError        = errors.New("configuration value error")
-	ErrCertificateValidityOutsideRange = errors.New("certificate validity must not be outside 7 to 30 days")
-	ErrNonDefinedTaskType              = errors.New("task type is unknown")
-	ErrRepeatedTaskType                = errors.New("task type is specified more than once")
-	ErrCNPrefixLength                  = errors.New("certificate common name prefix cannot exceed 24 characters")
+	ErrConfigurationValuesError          = errors.New("configuration value error")
+	ErrCertificateValidityOutsideRange   = errors.New("certificate validity must not be outside 7 to 30 days")
+	ErrRotationThresholdNotBelowValidity = errors.New("certificate rotation threshold must be less than validity")
+	ErrNonDefinedTaskType                = errors.New("task type is unknown")
+	ErrRepeatedTaskType                  = errors.New("task type is specified more than once")
+	ErrCNPrefixLength                    = errors.New("certificate common name prefix cannot exceed 24 characters")
 
 	ErrAMQPEmptyURL      = errors.New("AMQP URL must be specified")
 	ErrAMQPEmptyTarget   = errors.New("AMQP target must be specified")
@@ -146,6 +148,10 @@ func (c *Certificates) Validate() error {
 	if c.ValidityDays < MinCertificateValidityDays ||
 		c.ValidityDays > MaxCertificateValidityDays {
 		return ErrCertificateValidityOutsideRange
+	}
+
+	if c.RotationThresholdDays >= c.ValidityDays {
+		return ErrRotationThresholdNotBelowValidity
 	}
 
 	return nil
@@ -278,11 +284,48 @@ type System struct {
 	OptionalProperties map[string]SystemProperty `yaml:",inline" mapstructure:",remain"`
 }
 
+func (s System) SearchableOptions() map[string]SystemProperty {
+	options := map[string]SystemProperty{}
+
+	for key, property := range map[string]SystemProperty{
+		"identifier": s.Identifier,
+		"region":     s.Region,
+		"type":       s.Type,
+	} {
+		if property.Searchable {
+			options[key] = property
+		}
+	}
+
+	for key, property := range s.OptionalProperties {
+		if property.Searchable {
+			options[key] = property
+		}
+	}
+
+	return options
+}
+
+func (s System) AllowsType(systemType string) bool {
+	if systemType == "" {
+		return false
+	}
+	types := s.Type.Enum
+	for _, allowed := range types {
+		if strings.EqualFold(systemType, allowed) {
+			return true
+		}
+	}
+	return false
+}
+
 type SystemProperty struct {
-	DisplayName string `yaml:"displayName" mapstructure:"displayName"`
-	Internal    bool   `yaml:"internal" mapstructure:"internal"`
-	Optional    bool   `yaml:"optional" mapstructure:"optional"`
-	Default     any    `yaml:"default" mapstructure:"default"`
+	DisplayName string   `yaml:"displayName" mapstructure:"displayName"`
+	Internal    bool     `yaml:"internal" mapstructure:"internal"`
+	Searchable  bool     `yaml:"searchable" mapstructure:"searchable"`
+	Optional    bool     `yaml:"optional" mapstructure:"optional"`
+	Default     any      `yaml:"default" mapstructure:"default"`
+	Enum        []string `yaml:"enum,omitempty" mapstructure:"enum"`
 }
 
 // Services holds services config
@@ -303,9 +346,10 @@ type HTTPServer struct {
 }
 
 type TenantManager struct {
-	SecretRef          commoncfg.SecretRef `yaml:"secretRef"`
-	AMQP               AMQP                `yaml:"amqp"`
-	TerminationTimeout time.Duration       `yaml:"terminationTimeout" default:"48h"`
+	Signing            TenantManagerSigning `yaml:"signing"`
+	SecretRef          commoncfg.SecretRef  `yaml:"secretRef"`
+	AMQP               AMQP                 `yaml:"amqp"`
+	TerminationTimeout time.Duration        `yaml:"terminationTimeout" default:"48h"`
 }
 
 // Validate checks the TenantManager configuration values
@@ -323,9 +367,10 @@ func (t *TenantManager) Validate() error {
 }
 
 type EventProcessor struct {
-	SecretRef         commoncfg.SecretRef `yaml:"secretRef"`
-	Targets           []Target            `yaml:"targets"`
-	MaxReconcileCount uint64              `yaml:"maxReconcileCount"`
+	Signing           EventProcessorSigning `yaml:"signing"`
+	SecretRef         commoncfg.SecretRef   `yaml:"secretRef"`
+	Targets           []Target              `yaml:"targets"`
+	MaxReconcileCount uint64                `yaml:"maxReconcileCount"`
 }
 
 // Validate checks the EventProcessor configuration values
@@ -347,8 +392,9 @@ func (e *EventProcessor) Validate() error {
 }
 
 type Target struct {
-	Region string `yaml:"region"`
-	AMQP   AMQP   `yaml:"amqp"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+	Region      string       `yaml:"region"`
+	AMQP        AMQP         `yaml:"amqp"`
 }
 
 func (t *Target) validate() error {
@@ -363,6 +409,23 @@ type AMQP struct {
 	URL    string `yaml:"url"`
 	Target string `yaml:"target"`
 	Source string `yaml:"source"`
+}
+
+type MessageKey struct {
+	Issuer string              `yaml:"issuer"`
+	KeyID  string              `yaml:"keyId"`
+	Key    commoncfg.SourceRef `yaml:"key"`
+}
+
+type TenantManagerSigning struct {
+	Enabled     bool         `yaml:"enabled"`
+	SigningKey  MessageKey   `yaml:"signingKey"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+}
+
+type EventProcessorSigning struct {
+	Enabled    bool       `yaml:"enabled"`
+	SigningKey MessageKey `yaml:"signingKey"`
 }
 
 func (a *AMQP) validate() error {

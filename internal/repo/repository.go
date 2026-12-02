@@ -141,6 +141,35 @@ func HasConnectedSystems(ctx context.Context, r Repo, keyConfigID uuid.UUID) (bo
 	return count > 0, nil
 }
 
+// GetKeyWithReplicas loads a key and maps its joined replicas into ReplicaKeys.
+func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Key, error) {
+	var rows []model.JoinKeyAndReplicas
+	query := NewQuery().Join(LeftJoin, JoinCondition{
+		Table: &model.Key{}, Field: IDField,
+		JoinTable: &model.ReplicaKey{}, JoinField: KeyIDField,
+	}).Select(
+		NewSelectField(model.Key{}.TableName(), QueryFunction{Function: AllFunc}),
+		NewSelectField("replica_keys.id", QueryFunction{}).SetAlias("replica_id"),
+		NewSelectField("replica_keys.native_id", QueryFunction{}).SetAlias("replica_native_id"),
+	).Where(NewCompositeKeyGroup(NewCompositeKey().Where("keys.id", keyID)))
+	if err := r.List(ctx, &model.Key{}, &rows, *query); err != nil {
+		return nil, errs.Wrap(ErrGetResource, err)
+	}
+	if len(rows) == 0 {
+		return nil, ErrNotFound
+	}
+
+	key := rows[0].Key
+	for _, row := range rows {
+		if row.Replica != nil && row.Replica.ID != uuid.Nil {
+			key.ReplicaKeys = append(key.ReplicaKeys, model.ReplicaKey{
+				ID: row.Replica.ID, KeyID: key.ID, NativeID: row.Replica.NativeID,
+			})
+		}
+	}
+	return &key, nil
+}
+
 func GetSystemByIDWithProperties(ctx context.Context, r Repo, systemID uuid.UUID, query *Query) (*model.System, error) {
 	query.Where(
 		NewCompositeKeyGroup(
@@ -439,12 +468,17 @@ type BatchProcessOptions struct {
 //   - IgnoreFailMode: When true, a processFunc error does not stop the batch loop; processing
 //     continues through the remaining records and the last error encountered is returned at the end.
 //     When false (default), the first processFunc error is returned immediately.
+//
+// listFunc overrides the default repo.List call. Pass nil to use repo.List.
+//
+//nolint:cyclop
 func ProcessInBatchWithOptions[T Resource](
 	ctx context.Context,
 	repo Repo,
 	baseQuery *Query,
 	batchSize int,
 	options BatchProcessOptions,
+	listFunc func(ctx context.Context, query Query) ([]*T, error),
 	processFunc func([]*T) error,
 ) error {
 	offset := 0
@@ -454,12 +488,20 @@ func ProcessInBatchWithOptions[T Resource](
 
 		query := baseQuery.SetLimit(batchSize).SetOffset(offset)
 
-		err := repo.List(ctx, *new(T), &items, *query)
-		if err != nil {
-			return err
+		if listFunc != nil {
+			var err error
+			items, err = listFunc(ctx, *query)
+			if err != nil {
+				return err
+			}
+		} else {
+			err := repo.List(ctx, *new(T), &items, *query)
+			if err != nil {
+				return err
+			}
 		}
 
-		err = processFunc(items)
+		err := processFunc(items)
 		if err != nil {
 			lastError = err
 			if !options.IgnoreFailMode {
@@ -531,7 +573,7 @@ func ProcessInBatch[T Resource](
 	batchSize int,
 	processFunc func([]*T) error,
 ) error {
-	return ProcessInBatchWithOptions(ctx, repo, baseQuery, batchSize, BatchProcessOptions{}, processFunc)
+	return ProcessInBatchWithOptions(ctx, repo, baseQuery, batchSize, BatchProcessOptions{}, nil, processFunc)
 }
 
 // ListAndCount lists items paginated and returns total count of elements

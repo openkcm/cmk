@@ -12,21 +12,82 @@ import (
 	"github.com/openkcm/cmk/internal/testutils"
 )
 
+func TestSystemSearchableOptions(t *testing.T) {
+	s := config.System{
+		Identifier: config.SystemProperty{DisplayName: "Identifier", Searchable: true},
+		Region:     config.SystemProperty{DisplayName: "Region", Searchable: true},
+		OptionalProperties: map[string]config.SystemProperty{
+			"searchable": {DisplayName: "Searchable", Searchable: true},
+			"hidden":     {DisplayName: "Hidden"},
+		},
+	}
+
+	assert.Equal(t, map[string]config.SystemProperty{
+		"identifier": s.Identifier,
+		"region":     s.Region,
+		"searchable": s.OptionalProperties["searchable"],
+	}, s.SearchableOptions())
+}
+
+func TestSystemAllowsType(t *testing.T) {
+	tests := []struct {
+		name    string
+		enum    []string
+		value   string
+		allowed bool
+	}{
+		{name: "should fail on value outside of enum", value: "ERROR", allowed: false, enum: []string{"SYSTEM"}},
+		{name: "should pass", value: "SYSTEM", allowed: true, enum: []string{"SYSTEM"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := config.System{Type: config.SystemProperty{Enum: tt.enum}}
+			assert.Equal(t, tt.allowed, s.AllowsType(tt.value))
+		})
+	}
+}
+
 func TestValidateCertificate(t *testing.T) {
-	t.Run("Should successfully validate", func(t *testing.T) {
-		certs := config.Certificates{ValidityDays: 7, RotationThresholdDays: 3, DefaultTenantCertPrefix: "prefix"}
-		assert.NoError(t, certs.Validate())
-	})
+	tests := map[string]struct {
+		certs   config.Certificates
+		wantErr error
+	}{
+		"valid: threshold below validity": {
+			certs:   config.Certificates{ValidityDays: 7, RotationThresholdDays: 3, DefaultTenantCertPrefix: "prefix"},
+			wantErr: nil,
+		},
+		"validity too short": {
+			certs:   config.Certificates{ValidityDays: 6, RotationThresholdDays: 3},
+			wantErr: config.ErrCertificateValidityOutsideRange,
+		},
+		"validity too long": {
+			certs:   config.Certificates{ValidityDays: 31, RotationThresholdDays: 3},
+			wantErr: config.ErrCertificateValidityOutsideRange,
+		},
+		"threshold equals validity": {
+			certs:   config.Certificates{ValidityDays: 7, RotationThresholdDays: 7},
+			wantErr: config.ErrRotationThresholdNotBelowValidity,
+		},
+		"threshold exceeds validity": {
+			certs:   config.Certificates{ValidityDays: 7, RotationThresholdDays: 8},
+			wantErr: config.ErrRotationThresholdNotBelowValidity,
+		},
+		"threshold just below validity": {
+			certs:   config.Certificates{ValidityDays: 7, RotationThresholdDays: 6},
+			wantErr: nil,
+		},
+	}
 
-	t.Run("Should fail validation for ValidityDays too short", func(t *testing.T) {
-		certs := config.Certificates{ValidityDays: 6, RotationThresholdDays: 3}
-		assert.Error(t, certs.Validate())
-	})
-
-	t.Run("Should fail validation for ValidityDays too long", func(t *testing.T) {
-		certs := config.Certificates{ValidityDays: 31, RotationThresholdDays: 3}
-		assert.Error(t, certs.Validate())
-	})
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := tc.certs.Validate()
+			if tc.wantErr != nil {
+				assert.ErrorIs(t, err, tc.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }
 
 func TestValidateCryptoLayer(t *testing.T) {

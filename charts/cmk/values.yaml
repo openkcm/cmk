@@ -1347,6 +1347,20 @@ config:
   #     source: /queues/cmk.emea.tenants
   #     target: /queues/cmk.emea.tenants.replies
   tenantManager:
+    signing:
+      # -- Enable outgoing signing and mandatory incoming signature verification. Default true.
+      # Set false only for unsigned peers; broker mTLS does not replace message verification.
+      enabled: true
+      # -- RSA private key reference and identity. Required when signing is enabled.
+      # issuer: cmk-tenant-manager-emea
+      # keyId: signing-2026-01
+      # key: { source: file, file: { path: /etc/message-signing/private.pem, format: binary } }
+      signingKey: {}
+      # -- Registry public keys pinned by issuer and keyId. Required when signing is enabled.
+      # - issuer: registry
+      #   keyId: signing-2026-01
+      #   key: { source: file, file: { path: /etc/message-signing/registry.pem, format: binary } }
+      trustedKeys: []
     # -- Connection security: `mtls` (TLS with a client certificate and SASL EXTERNAL) or
     # `insecure` (no client certificate; SASL ANONYMOUS); other types stop the tenant
     # manager. Example: `{ type: insecure }`.
@@ -1393,6 +1407,15 @@ config:
   #         target: /exchanges/cmk/eu20.requests
   #         source: /queues/cmk.eu20.replies
   eventProcessor:
+    signing:
+      # -- Enable outgoing signing and mandatory incoming verification for all targets. Default true.
+      # Disabling this accepts unsigned replies and sends unsigned requests.
+      enabled: true
+      # -- Initiator identity and RSA private key reference; required with enabled signing and targets.
+      # issuer: cmk-event-reconciler
+      # keyId: signing-2026-01
+      # key: { source: file, file: { path: /etc/message-signing/private.pem, format: binary } }
+      signingKey: {}
     # -- Connection security of all targets: `mtls` (TLS with a client certificate and SASL
     # EXTERNAL) or `insecure` (no client certificate; SASL ANONYMOUS). Example:
     # `{ type: insecure }`.
@@ -1401,7 +1424,10 @@ config:
     # -- One target per region, each with all four keys: `region` (the region of the
     # systems it serves), `amqp.url` (`amqps://<host>[:<port>]`, default port 5671;
     # **use `amqps://`**: with `amqp://` no TLS is used, even with `mtls`), `amqp.target`
-    # (address for requests), `amqp.source` (address for replies).
+    # (address for requests), `amqp.source` (address for replies). Each target also requires
+    # trustedKeys: [{ issuer: crypto-eu10, keyId: signing-2026-01,
+    #   key: { source: file, file: { path: /etc/message-signing/eu10.pem, format: binary } } }].
+    # Trust is scoped per target; do not trust unrelated regions' keys on the same target.
     targets: []
     # -- Retries per task, with exponential backoff from 10 seconds up to 2 hours 50 minutes.
     # The default of 18 retries spans about one day; 0 means 18.
@@ -1583,11 +1609,12 @@ config:
     # -- URL of the root CA certificate, returned with the tenants' HYOK client
     # certificates. Example: `https://pki.example.com/root-ca.crt`.
     rootCertURL: ""
-    # -- Validity of the certificates CMK requests, in days: 7 to 30 (CMK default 30). Startup
+    # -- Validity of the certificates CMK requests, in days: 7 to 30 (CMK default 7). Startup
     # fails outside this range.
-    validityDays: 30
-    # -- `cert:rotate` renews the certificates that expire within this many days.
-    rotationThresholdDays: 7
+    validityDays: 7
+    # -- `cert:rotate` renews the certificates that expire within this many days. Must be less
+    # than `validityDays`; startup fails otherwise.
+    rotationThresholdDays: 3
     # -- Prefix of the common names of a tenant's client certificate (`<prefix><tenant ID>`)
     # and of its access to the default keystore (`<prefix>byok-<tenant ID>`).
     defaultTenantCertPrefix: ""
@@ -1775,7 +1802,9 @@ config:
   # the built-in properties; every other entry is an additional property: CMK stores the
   # values that the SystemInformationService plugin returns for it and shows them with each
   # system. Each property: `displayName` (label), `internal`, `optional`, `default`; CMK
-  # itself evaluates only `displayName`: the additional property whose `displayName` is
+  # uses `system.type.enum` to validate types received from the registry (case-insensitive;
+  # stored uppercase). For additional
+  # properties, CMK evaluates only `displayName`: the property whose `displayName` is
   # `Name` (in any case) is the system's name in the API and in workflows.
   # CMK loads the value at startup; if it cannot, it logs `No configurable context set` and
   # stores no additional properties. A value that is not valid YAML stops the process.
@@ -1796,16 +1825,21 @@ config:
         identifier:
           displayName: "GTID"
           internal: true
+          searchable: true
         region:
           displayName: "Region"
           internal: true
+          searchable: true
         type:
           displayName: "Type"
           internal: true
+          enum:
+            - system
         externalName:
           displayName: "Name"
           default: "n/a"
           optional: true
+          searchable: true
         roleName:
           displayName: "Role"
           optional: true
