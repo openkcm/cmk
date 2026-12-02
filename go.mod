@@ -24,11 +24,11 @@ require (
 	github.com/openkcm/api-sdk v0.23.0
 	github.com/openkcm/common-sdk v1.23.1
 	github.com/openkcm/orbital v0.7.0
-	github.com/openkcm/plugin-sdk v0.19.1
+	github.com/openkcm/plugin-sdk v0.19.2
 	github.com/pkg/errors v0.9.1
-	github.com/pressly/goose/v3 v3.30.1
-	github.com/redis/go-redis/extra/redisotel/v9 v9.24.0
-	github.com/redis/go-redis/v9 v9.24.0
+	github.com/pressly/goose/v3 v3.30.2
+	github.com/redis/go-redis/extra/redisotel/v9 v9.24.1
+	github.com/redis/go-redis/v9 v9.24.1
 	github.com/samber/oops v1.23.2
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -138,7 +138,7 @@ require (
 	github.com/prometheus/otlptranslator v1.0.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/r3labs/diff/v3 v3.0.2 // indirect
-	github.com/redis/go-redis/extra/rediscmd/v9 v9.24.0 // indirect
+	github.com/redis/go-redis/extra/rediscmd/v9 v9.24.1 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
 	github.com/samber/lo v1.53.0 // indirect
@@ -146,7 +146,6 @@ require (
 	github.com/samber/slog-formatter v1.3.0 // indirect
 	github.com/samber/slog-multi v1.9.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	github.com/sethvargo/go-retry v0.5.0 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.6 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
