@@ -95,7 +95,7 @@ func NewGRPCSuite(
 	}(lis)
 
 	grpcClient, err := commongrpc.NewDynamicClientConn(&cfg, DefaultThrottleInterval)
-	assert.NoError(tb, err)
+	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
 		grpcServer.GracefulStop()

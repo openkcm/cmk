@@ -74,7 +74,11 @@ func SetupWorkflowManager(t *testing.T) (*manager.Manager, *multitenancy.DB, str
 	})
 
 	assert.NoError(t, err)
-	assert.NoError(t, clientsFactory.Close())
+	t.Cleanup(
+		func() {
+			assert.NoError(t, clientsFactory.Close())
+		},
+	)
 
 	r := sqlRepo.NewRepository(dbCon)
 	eventFactory, err := eventprocessor.NewEventFactory(ctx, &cfg, r)

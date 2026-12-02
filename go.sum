@@ -215,8 +215,8 @@ github.com/gorilla/handlers v1.5.2 h1:cLTUSsNkgcwhgRqvCNmdbRWG0A3N4F+M2nWKdScwyE
 github.com/gorilla/handlers v1.5.2/go.mod h1:dX+xVpaxdSw+q0Qek8SSsl3dfMk3jNddUkMzo0GtH0w=
 github.com/gorilla/mux v1.8.1 h1:TuBL49tXwgrFYWhqrNgrUNEY92u81SPhu7sTdzQEiWY=
 github.com/gorilla/mux v1.8.1/go.mod h1:AKf9I4AEqPTmMytcMc0KkNouC66V3BtZ4qD5fmWSiMQ=
-github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0 h1:Bd7KaOxzULLxtZ/K5s1aLbWhR0+5RToO65TXHsf3bqQ=
-github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0/go.mod h1:nN7ts3dFXKtCZWc//yfkpcQNKJABg16/uDVAZpLDalo=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.32.0 h1:QMILzF8BA7xftE4zVORkRrlv08m12St3csK4RsyRgRs=
+github.com/grpc-ecosystem/grpc-gateway/v2 v2.32.0/go.mod h1:+ZQ6iUL8+ATyxGDQNuRKpNwJFdGDUi0e7E1QL9MvI7U=
 github.com/hashicorp/go-hclog v1.6.3 h1:Qr2kF+eVWjTiYmU7Y31tYlP1h0q/X3Nl3tPGdaB11/k=
 github.com/hashicorp/go-hclog v1.6.3/go.mod h1:W4Qnvbt70Wk/zYJryRzDRU/4r0kIg0PVHBcfoyhpF5M=
 github.com/hashicorp/go-plugin v1.8.0 h1:ie8S6RRY8RvB2usYZv+AAZ/wBvx2AU5p5QeP5j/FORs=
@@ -338,8 +338,8 @@ github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJw
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
 github.com/openkcm/api-sdk v0.23.0 h1:z87dKPX1rla2YBJWLMV7BtWWSVAxht9qMthS2U1hArU=
 github.com/openkcm/api-sdk v0.23.0/go.mod h1:UOhfPV42lG0pWwu/uJQz4mGYi8a+EoGHf+RJSc7GhLU=
-github.com/openkcm/common-sdk v1.23.0 h1:gG7IQGRaP/JZWp7oLNSAlLApLsB51pk5wNkyP0Y/XWg=
-github.com/openkcm/common-sdk v1.23.0/go.mod h1:7eN9EA0bz0eXysPj+OtPQNJyB1xkQ0nR8rX3Ih/AAWo=
+github.com/openkcm/common-sdk v1.23.1 h1:Er1v3hMVO71Eh3EzI/3Os4cXLYOr5XS1aK4VvBiWeyc=
+github.com/openkcm/common-sdk v1.23.1/go.mod h1:ZA+DsgFVKzdSWl+Iq46dgNkFkVkye6stAg9RiYMqyOI=
 github.com/openkcm/orbital v0.7.0 h1:QIjRvynQpF7NBs2x7qZX/p7dKy7Q9JvKuLEQlr+Mvkw=
 github.com/openkcm/orbital v0.7.0/go.mod h1:gAS85FpmCdVzjUfkZmHjVZNFRHOw+4vnQcSGiY8tPCQ=
 github.com/openkcm/plugin-sdk v0.19.2 h1:8ON1PMvT4OvFg//OOah1bsBsHaLdh35fzV0y5SKPO6w=

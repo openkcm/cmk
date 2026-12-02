@@ -45,6 +45,8 @@ func NewService(rg *commoncfg.GRPCClient, systemContext config.System) (Service,
 
 	sysClient, err := systems.NewSystemsClient(conn, systemContext)
 	if err != nil {
+		_ = conn.Close()
+
 		return nil, err
 	}
 

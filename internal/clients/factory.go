@@ -38,6 +38,9 @@ func NewFactory(cfg *config.Config) (Factory, error) {
 	if cfg.Services.SessionManager != nil && cfg.Services.SessionManager.Enabled {
 		sessionManager, err := sessionmanager.NewService(cfg.Services.SessionManager)
 		if err != nil {
+			// Stop the registry connection and its credential watcher.
+			_ = factory.Close()
+
 			return nil, err
 		}
 
