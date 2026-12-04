@@ -39,6 +39,7 @@ var (
 	ErrAddConfigToPool               = errors.New("failed to add keystore configuration to pool")
 	ErrCountKeystorePool             = errors.New("failed to get keystore pool size")
 	ErrGrantTrustFailed              = errors.New("failed to grant trust to certificate")
+	ErrRenewKeystore                 = errors.New("failed to renew keystore")
 )
 
 type ProviderConfig struct {
@@ -240,6 +241,39 @@ func (pmc *ProviderConfigManager) CreateKeystore(ctx context.Context) (string, m
 	}
 
 	return provider, resp.ToKeystoreConfig().Values, nil
+}
+
+// RenewKeystoreLease renews the account lease and re-confirms security attributes for the tenant's default keystore.
+// A tenant with no default keystore is a no-op.
+func (pmc *ProviderConfigManager) RenewKeystoreLease(ctx context.Context) error {
+	ksConfig, found, err := pmc.tenantConfigs.GetStoredDefaultKeystoreConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+
+	provider, err := pmc.GetDefaultKeystoreFromCatalog()
+	if err != nil {
+		return err
+	}
+	keystoreManagements, err := pmc.svcRegistry.KeystoreManagements()
+	if err != nil {
+		return errs.Wrapf(ErrPluginNotFound, provider)
+	}
+	client, ok := keystoreManagements[provider]
+	if !ok {
+		return errs.Wrapf(ErrPluginNotFound, provider)
+	}
+
+	_, err = client.RenewKeystore(ctx, &keystoremanagement.RenewKeystoreRequest{
+		Values: map[string]any(ksConfig.RoleManagementConfig.AccessData),
+	})
+	if err != nil {
+		return errs.Wrapf(ErrRenewKeystore, fmt.Sprintf("provider: %s, error: %v", provider, err))
+	}
+	return nil
 }
 
 func (pmc *ProviderConfigManager) AddKeystoreToPool(

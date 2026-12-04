@@ -221,6 +221,22 @@ business user data.
 
 ---
 
+### `InternalTaskKeystoreRenewRole`
+
+| Permission | Resource | Required by | Tested |
+|---|---|---|---|
+| First, List, Count | TenantConfig | `ProviderConfigManager.RenewKeystoreLease` → `GetStoredDefaultKeystoreConfig` → `GetTenantConfigByType` → `ProcessInBatch` (List + Count when rows present) | ✓ |
+
+**Test:** `internal/authz/policy_tests/keystore_renew_test.go`
+`TestKeystoreRenew_AuthzPolicy/InternalTaskKeystoreRenewRole_allows_reading_TenantConfig_for_renewal`
+
+A stored KeystoreConfig is
+seeded under a writer role, then `ProcessTask` runs under the renewal role, which is
+read-only: it reads the keystore config, forwards the access data to the plugin, and calls the
+(no-op test) RenewKeystore plugin RPC. The role needs no write permission.
+
+---
+
 ## cmd/task-worker and cmd/task-scheduler
 
 `InternalTaskProcessingRole` is injected by both the batch processor (used by the
