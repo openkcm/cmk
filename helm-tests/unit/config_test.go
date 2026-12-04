@@ -236,6 +236,7 @@ func TestValuesDev(t *testing.T) {
 	checkContains(t, apiConfig, []string{
 		"environment: dev\n",
 		"provider: AWS",
+		"defaultRegion: eu-central-1",
 		// OpenTelemetry metrics, served on /metrics.
 		"metrics:\n        enabled: true\n",
 		"prometheus:\n          enabled: true\n",

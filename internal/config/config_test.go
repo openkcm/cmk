@@ -234,6 +234,17 @@ func TestValidateTenantLimits(t *testing.T) {
 	})
 }
 
+func TestValidateKeystorePool(t *testing.T) {
+	pool := config.KeystorePool{
+		DefaultRegion: "eu-west-1",
+		SupportedRegions: []config.Region{
+			{Name: "Europe (Frankfurt)", TechnicalName: "eu-central-1"},
+		},
+	}
+
+	assert.ErrorIs(t, pool.Validate(), config.ErrKeystoreInvalidDefaultRegion)
+}
+
 func TestValidateConfig(t *testing.T) {
 	cryptoCerts := []config.CryptoCert{
 		{
@@ -262,10 +273,29 @@ func TestValidateConfig(t *testing.T) {
 				KeyLimit:       config.MinTenantLimit,
 				KeyConfigLimit: config.MinTenantLimit,
 			},
+			KeystorePool: config.KeystorePool{
+				SupportedRegions: []config.Region{
+					{
+						Name:          "test",
+						TechnicalName: "test",
+					},
+				},
+				DefaultRegion: "test",
+			},
 		}
 
 		err = cfg.Validate()
 		assert.NoError(t, err)
+
+		t.Run("configured pool requires a matching default", func(t *testing.T) {
+			cfg := cfg
+			cfg.KeystorePool = config.KeystorePool{
+				SupportedRegions: []config.Region{{Name: "Europe", TechnicalName: "eu-west-1"}},
+			}
+			assert.ErrorIs(t, cfg.Validate(), config.ErrKeystoreInvalidDefaultRegion)
+			cfg.KeystorePool.DefaultRegion = "eu-central-1"
+			assert.ErrorIs(t, cfg.Validate(), config.ErrKeystoreInvalidDefaultRegion)
+		})
 	})
 
 	t.Run("Should error on invalid tenant config", func(t *testing.T) {

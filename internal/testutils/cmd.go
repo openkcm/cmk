@@ -51,6 +51,8 @@ func WaitForServer(tb testing.TB, statusServer string) {
 }
 
 // CreateTestConfigFile creates a minimal test config file with the given status server port
+//
+//nolint:funlen
 func CreateTestConfigFile(t *testing.T) *config.Config {
 	t.Helper()
 
@@ -93,6 +95,15 @@ func CreateTestConfigFile(t *testing.T) *config.Config {
 			},
 		},
 		Plugins: NoopPluginConfigs(),
+		KeystorePool: config.KeystorePool{
+			SupportedRegions: []config.Region{
+				{
+					Name:          "test",
+					TechnicalName: "test",
+				},
+			},
+			DefaultRegion: "test",
+		},
 	}
 
 	StartRedis(t, &cfg.Scheduler)

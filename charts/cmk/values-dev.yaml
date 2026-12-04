@@ -162,11 +162,26 @@ config:
       type: insecure
     targets:
       - region: eu10
-        amqp: { url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672", target: "integration.eu10", source: "cmk.keys" }
+        amqp:
+          {
+            url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672",
+            target: "integration.eu10",
+            source: "cmk.keys",
+          }
       - region: eu20
-        amqp: { url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672", target: "integration.eu20", source: "cmk.keys" }
+        amqp:
+          {
+            url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672",
+            target: "integration.eu20",
+            source: "cmk.keys",
+          }
       - region: eu30
-        amqp: { url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672", target: "integration.eu30", source: "cmk.keys" }
+        amqp:
+          {
+            url: "amqp://guest:guest@rabbitmq.cmk.svc.cluster.local:5672",
+            target: "integration.eu30",
+            source: "cmk.keys",
+          }
     maxReconcileCount: 18
 
   plugins:
@@ -237,6 +252,7 @@ config:
       - { name: Europe (London), technicalName: eu-west-2 }
       - { name: United States (N. Virginia), technicalName: us-east-1 }
       - { name: United States (Ohio), technicalName: us-east-2 }
+    defaultRegion: eu-central-1
 
   clientData:
     authContextFields:
