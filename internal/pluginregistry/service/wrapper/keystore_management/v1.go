@@ -85,6 +85,98 @@ func (v1 *V1) CreateKeystore(
 			TechnicalName: r.GetTechnicalName(),
 		})
 	}
+	resp.Status = mapKeystoreStatus(grpcResp.GetStatus())
+	resp.AccountID = grpcResp.GetAccountId()
+	return resp, nil
+}
+
+func mapKeystoreStatus(status grpckeystoremanagementv1.KeystoreCreationStatus) keystoremanagement.KeystoreStatus {
+	switch status {
+	case grpckeystoremanagementv1.KeystoreCreationStatus_KEYSTORE_CREATION_STATUS_ACTIVE:
+		return keystoremanagement.KeystoreStatusActive
+	case grpckeystoremanagementv1.KeystoreCreationStatus_KEYSTORE_CREATION_STATUS_PENDING_ACTIVATION:
+		return keystoremanagement.KeystoreStatusPending
+	case grpckeystoremanagementv1.KeystoreCreationStatus_KEYSTORE_CREATION_STATUS_FAILED:
+		return keystoremanagement.KeystoreStatusFailed
+	default:
+		return keystoremanagement.KeystoreStatusUnspecified
+	}
+}
+
+func (v1 *V1) GetKeystoreStatus(
+	ctx context.Context,
+	req *keystoremanagement.GetKeystoreStatusRequest,
+) (*keystoremanagement.GetKeystoreStatusResponse, error) {
+	in := &grpckeystoremanagementv1.GetKeystoreStatusRequest{
+		AccountId: req.AccountID,
+	}
+	if err := protovalidate.Validate(in); err != nil {
+		return nil, fmt.Errorf(errFailedValidationMsg, err)
+	}
+
+	grpcResp, err := v1.KeystoreProviderPluginClient.GetKeystoreStatus(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	return &keystoremanagement.GetKeystoreStatusResponse{
+		Status: mapKeystoreStatus(grpcResp.GetStatus()),
+	}, nil
+}
+
+func (v1 *V1) FinalizeKeystoreSetup(
+	ctx context.Context,
+	req *keystoremanagement.FinalizeKeystoreSetupRequest,
+) (*keystoremanagement.FinalizeKeystoreSetupResponse, error) {
+	value, err := structpb.NewStruct(req.Values)
+	if err != nil {
+		return nil, fmt.Errorf(errFailedVParseProtoStructMsg, err)
+	}
+
+	in := &grpckeystoremanagementv1.FinalizeKeystoreSetupRequest{
+		AccountId: req.AccountID,
+		Values:    value,
+	}
+	if err := protovalidate.Validate(in); err != nil {
+		return nil, fmt.Errorf(errFailedValidationMsg, err)
+	}
+
+	grpcResp, err := v1.KeystoreProviderPluginClient.FinalizeKeystoreSetup(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	resp := &keystoremanagement.FinalizeKeystoreSetupResponse{
+		Status: mapKeystoreStatus(grpcResp.GetStatus()),
+	}
+	if mc := grpcResp.GetRoleManagementConfig(); mc != nil {
+		resp.RoleManagementConfig = keystoremanagement.ManagementConfig{
+			LocalityID: mc.GetLocalityId(),
+			CommonName: mc.GetCommonName(),
+		}
+		if mc.GetAccessData() != nil {
+			resp.RoleManagementConfig.AccessData = common.KeystoreConfig{
+				Values: mc.GetAccessData().GetValues().AsMap(),
+			}
+		}
+	}
+	if mc := grpcResp.GetKeyManagementConfig(); mc != nil {
+		resp.KeyManagementConfig = keystoremanagement.ManagementConfig{
+			LocalityID: mc.GetLocalityId(),
+			CommonName: mc.GetCommonName(),
+		}
+		if mc.GetAccessData() != nil {
+			resp.KeyManagementConfig.AccessData = common.KeystoreConfig{
+				Values: mc.GetAccessData().GetValues().AsMap(),
+			}
+		}
+	}
+	for _, r := range grpcResp.GetSupportedRegions() {
+		resp.SupportedRegions = append(resp.SupportedRegions, config.Region{
+			Name:          r.GetName(),
+			TechnicalName: r.GetTechnicalName(),
+		})
+	}
 	return resp, nil
 }
 

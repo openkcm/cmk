@@ -73,3 +73,32 @@ func (s *TestKeystoreManagement) RemoveTrust(
 ) (*keystoremanagement.RemoveTrustResponse, error) {
 	return &keystoremanagement.RemoveTrustResponse{}, nil
 }
+
+func (s *TestKeystoreManagement) GetKeystoreStatus(
+	_ context.Context,
+	_ *keystoremanagement.GetKeystoreStatusRequest,
+) (*keystoremanagement.GetKeystoreStatusResponse, error) {
+	return &keystoremanagement.GetKeystoreStatusResponse{
+		Status: keystoremanagement.KeystoreStatusActive,
+	}, nil
+}
+
+func (s *TestKeystoreManagement) FinalizeKeystoreSetup(
+	_ context.Context,
+	_ *keystoremanagement.FinalizeKeystoreSetupRequest,
+) (*keystoremanagement.FinalizeKeystoreSetupResponse, error) {
+	return &keystoremanagement.FinalizeKeystoreSetupResponse{
+		Status: keystoremanagement.KeystoreStatusActive,
+		RoleManagementConfig: keystoremanagement.ManagementConfig{
+			LocalityID: "test-uuid",
+			CommonName: "default.kms.test",
+			AccessData: common.KeystoreConfig{
+				Values: map[string]any{
+					"accountId": "mock-account",
+					"userId":    "mock-user",
+					"random":    uuid.NewString(),
+				},
+			},
+		},
+	}, nil
+}
