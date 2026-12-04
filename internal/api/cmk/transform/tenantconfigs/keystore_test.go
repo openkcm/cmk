@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
 	"github.com/openkcm/cmk/internal/api/cmk/transform/tenantconfigs"
@@ -16,8 +17,11 @@ func TestToAPI(t *testing.T) {
 	providers := []string{"AWS"}
 	regionName := "Europe"
 	regionTechnicalName := "eu-west-1"
+	otherRegionName := "Europe (Frankfurt)"
+	otherRegionTechnicalName := "eu-central-1"
 	supportedRegions := []cmkapi.SupportedRegion{
 		{Name: &regionName, TechnicalName: &regionTechnicalName},
+		{Name: &otherRegionName, TechnicalName: &otherRegionTechnicalName},
 	}
 	testCases := []struct {
 		name      string
@@ -38,6 +42,7 @@ func TestToAPI(t *testing.T) {
 			expected := cmkapi.TenantKeystore{
 				Byok: &cmkapi.BYOKKeystore{
 					Allow:            new(tc.allowBYOK),
+					DefaultRegion:    &supportedRegions[0],
 					SupportedRegions: &supportedRegions,
 				},
 				Hyok: cmkapi.HYOKKeystore{
@@ -48,8 +53,10 @@ func TestToAPI(t *testing.T) {
 
 			keyStore := manager.TenantKeystores{
 				BYOK: model.KeystoreConfig{
+					DefaultRegion: regionTechnicalName,
 					SupportedRegions: map[string]config.Region{
-						regionTechnicalName: {Name: regionName, TechnicalName: regionTechnicalName},
+						regionTechnicalName:      {Name: regionName, TechnicalName: regionTechnicalName},
+						otherRegionTechnicalName: {Name: otherRegionName, TechnicalName: otherRegionTechnicalName},
 					},
 				},
 				AllowBYOK: tc.allowBYOK,
@@ -61,7 +68,9 @@ func TestToAPI(t *testing.T) {
 
 			res, err := tenantconfigs.ToAPI(keyStore)
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, supportedRegions, *res.Byok.SupportedRegions)
+			expected.Byok.SupportedRegions = res.Byok.SupportedRegions
 			assert.Equal(t, expected, *res)
 		})
 	}

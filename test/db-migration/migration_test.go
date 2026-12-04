@@ -1963,6 +1963,15 @@ func TestDataMigrations(t *testing.T) {
 						},
 					},
 					Certificates: config.Certificates{ValidityDays: config.MinCertificateValidityDays},
+					KeystorePool: config.KeystorePool{
+						SupportedRegions: []config.Region{
+							{
+								Name:          "test",
+								TechnicalName: "test",
+							},
+						},
+						DefaultRegion: "test",
+					},
 				}
 
 				data, err := yaml.Marshal(cfg)

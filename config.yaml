@@ -251,6 +251,7 @@ keystorePool:
       technicalName: eu
     - name: "United States"
       technicalName: us
+  defaultRegion: eu-central-1
 certificates:
   rootCertURL: https://aia.pki.co.example.com/aia/EXAMPLE%20Cloud%20Root%20CA.crt
   validityDays: 7

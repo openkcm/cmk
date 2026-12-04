@@ -56,6 +56,7 @@ type KeystoreConfig struct {
 	KeyManagementConfig  ManagementConfig         `yaml:"keyManagementConfig" json:"keyManagementConfig" flatten:"key_mgmt"`
 	CryptoAccessData     map[string]CryptoConfig  `yaml:"cryptoAccessData" json:"cryptoAccessData" flatten:"crypto"`
 	SupportedRegions     map[string]config.Region `yaml:"supportedRegions" json:"supportedRegions" flatten:"supported_region"`
+	DefaultRegion        string                   `yaml:"defaultRegion" json:"defaultRegion" flatten:"default_region"`
 }
 
 //nolint:tagliatelle
