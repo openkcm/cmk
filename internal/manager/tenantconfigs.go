@@ -341,6 +341,7 @@ func (m *TenantConfigManager) GetTenantsKeystores(ctx context.Context) (TenantKe
 	}
 	if m.flags.IsBYOKAllowed(ctx) && m.cfg != nil {
 		byokKeystore.SupportedRegions = regionsByTechnicalName(m.cfg.KeystorePool.SupportedRegions)
+		byokKeystore.DefaultRegion = m.cfg.KeystorePool.DefaultRegion
 	}
 
 	return TenantKeystores{

@@ -389,6 +389,15 @@ func TestGetFanOutOpts(t *testing.T) {
 		Certificates: config.Certificates{
 			ValidityDays: 7,
 		},
+		KeystorePool: config.KeystorePool{
+			SupportedRegions: []config.Region{
+				{
+					Name:          "test",
+					TechnicalName: "test",
+				},
+			},
+			DefaultRegion: "test",
+		},
 	}
 	app := defaultAsyncApp(t, cfg)
 
@@ -434,6 +443,15 @@ func TestRegisterTasks(t *testing.T) {
 		Database: dbCfg,
 		Certificates: config.Certificates{
 			ValidityDays: 7,
+		},
+		KeystorePool: config.KeystorePool{
+			SupportedRegions: []config.Region{
+				{
+					Name:          "test",
+					TechnicalName: "test",
+				},
+			},
+			DefaultRegion: "test",
 		},
 	}
 	testutils.StartRedis(t, &cfg.Scheduler)

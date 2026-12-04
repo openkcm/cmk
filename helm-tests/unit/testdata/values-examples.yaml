@@ -256,6 +256,7 @@ config:
             commonNamePrefix: kms-crypto_
 
   keystorePool:
+    defaultRegion: eu-central-1
     supportedRegions:
       - { name: Europe (Frankfurt), technicalName: eu-central-1 }
 

@@ -20,6 +20,7 @@ func TestConfigFlattenRoundTrip(t *testing.T) {
 		{
 			name: "KeystoreConfig",
 			in: &model.KeystoreConfig{
+				DefaultRegion: "eu-10",
 				RoleManagementConfig: model.ManagementConfig{
 					LocalityID: "loc-1",
 					CommonName: "cn-1",
@@ -34,6 +35,7 @@ func TestConfigFlattenRoundTrip(t *testing.T) {
 				},
 			},
 			want: map[string]any{
+				"keystore_config/default_region":                       "eu-10",
 				"keystore_config/role_mgmt/locality_id":                "loc-1",
 				"keystore_config/role_mgmt/common_name":                "cn-1",
 				"keystore_config/role_mgmt/access_data/projectId":      "p-123",
@@ -92,6 +94,7 @@ func TestConfigFlattenRoundTrip(t *testing.T) {
 func TestConfigUnflattenRoundTrip(t *testing.T) {
 	t.Run("KeystoreConfig", func(t *testing.T) {
 		in := &model.KeystoreConfig{
+			DefaultRegion: "eu-10",
 			RoleManagementConfig: model.ManagementConfig{
 				LocalityID: "loc-1",
 				CommonName: "cn-1",

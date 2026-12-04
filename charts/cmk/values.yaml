@@ -1684,6 +1684,8 @@ config:
     # and shows them as the regions of the BYOK keystore while BYOK is allowed. Example:
     #   - { name: Europe (Frankfurt), technicalName: eu-central-1 }
     supportedRegions: []
+    # -- Default region, must match the technicalName of one supportedRegions
+    defaultRegion: ""
 
   # ---------------------------------------------------------------------------
   # provisioning: keystore added to the pool at startup. Read by: API server.

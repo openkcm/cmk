@@ -242,6 +242,7 @@ func TestGetTenantsKeystore(t *testing.T) {
 		cfg := &config.Config{
 			KeystorePool: config.KeystorePool{
 				SupportedRegions: testutils.SupportedRegionsSlice(),
+				DefaultRegion:    "eu-west-1",
 			},
 		}
 		cfg.FeatureFlags.Enabled = true
@@ -250,6 +251,7 @@ func TestGetTenantsKeystore(t *testing.T) {
 		res, err := m.GetTenantsKeystores(testutils.CreateCtxWithTenant(tenant))
 		assert.NoError(t, err)
 		assert.Equal(t, testutils.SupportedRegions, res.BYOK.SupportedRegions)
+		assert.Equal(t, cfg.KeystorePool.DefaultRegion, res.BYOK.DefaultRegion)
 	})
 
 	t.Run("BYOK disabled, no stored keystore", func(t *testing.T) {
@@ -282,6 +284,7 @@ func TestGetTenantsKeystore(t *testing.T) {
 		cfg := &config.Config{
 			KeystorePool: config.KeystorePool{
 				SupportedRegions: testutils.SupportedRegionsSlice(),
+				DefaultRegion:    "eu-west-1",
 			},
 		}
 		cfg.FeatureFlags.Enabled = true
@@ -290,6 +293,7 @@ func TestGetTenantsKeystore(t *testing.T) {
 		res, err := m.GetTenantsKeystores(ctx)
 		assert.NoError(t, err)
 		assert.Equal(t, testutils.SupportedRegions, res.BYOK.SupportedRegions)
+		assert.Equal(t, cfg.KeystorePool.DefaultRegion, res.BYOK.DefaultRegion)
 	})
 
 	t.Run("BYOK disabled when flag missing even with default provider plugin", func(t *testing.T) {

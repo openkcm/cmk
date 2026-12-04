@@ -54,6 +54,15 @@ func buildCfg(t *testing.T) []byte {
 		Certificates: config.Certificates{
 			ValidityDays: config.MinCertificateValidityDays,
 		},
+		KeystorePool: config.KeystorePool{
+			SupportedRegions: []config.Region{
+				{
+					Name:          "test",
+					TechnicalName: "test",
+				},
+			},
+			DefaultRegion: "test",
+		},
 	})
 	require.NoError(t, err)
 

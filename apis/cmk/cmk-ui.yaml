@@ -2138,6 +2138,9 @@ components:
           description: Keystore supports BYOK keys
           type: boolean
           example: true
+        defaultRegion:
+          description: Pre-configured default region for key creation
+          $ref: "#/components/schemas/SupportedRegion"
         supportedRegions:
           description: Supported regions for default keystore
           type: array
