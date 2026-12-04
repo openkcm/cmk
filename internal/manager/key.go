@@ -717,14 +717,7 @@ func (km *KeyManager) syncPendingCreationKey(ctx context.Context, key *model.Key
 
 	// Check hard timeout: if the key has been in PENDING_CREATION for too long, transition to ERROR.
 	if elapsed > timeout {
-		log.Error(ctx, "PENDING_CREATION key timed out, transitioning to ERROR", ErrProvisioningTimeout)
-		if err := km.transitionPendingKeyToError(ctx, key,
-			"PROVISIONING_TIMEOUT",
-			"Key provisioning timed out. Delete this key and re-create it once the issue is resolved."); err != nil {
-			return err
-		}
-		km.metrics.RecordTransition(ctx, string(key.KeyType), "PENDING_CREATION", "ERROR", "provision_error")
-		return nil
+		return km.handlePendingCreationTimeout(ctx, key)
 	}
 
 	log.Info(ctx, "Attempting to provision PENDING_CREATION key",
@@ -741,20 +734,70 @@ func (km *KeyManager) syncPendingCreationKey(ctx context.Context, key *model.Key
 
 	log.Info(ctx, "Provider initialised, creating key in keystore")
 
+	return km.syncPendingCreationKeyWithProvider(ctx, key, provider, elapsedDisplay)
+}
+
+func (km *KeyManager) handlePendingCreationTimeout(ctx context.Context, key *model.Key) error {
+	log.Error(ctx, "PENDING_CREATION key timed out, transitioning to ERROR", ErrProvisioningTimeout)
+	if err := km.transitionPendingKeyToError(ctx, key,
+		"PROVISIONING_TIMEOUT",
+		"Key provisioning timed out. Delete this key and re-create it once the issue is resolved."); err != nil {
+		return err
+	}
+	km.metrics.RecordTransition(ctx, string(key.KeyType), "PENDING_CREATION", "ERROR", "provision_error")
+	return nil
+}
+
+func (km *KeyManager) syncPendingCreationKeyWithProvider(
+	ctx context.Context,
+	key *model.Key,
+	provider *ProviderConfig,
+	elapsedDisplay time.Duration,
+) error {
 	if err := km.createOrRecoverProviderKey(ctx, key, provider, elapsedDisplay); err != nil {
 		return err
 	}
 
+	// If the provider mapped the key to ERROR, just persist and stop.
+	if key.State == cmkapi.KeyStateERROR {
+		log.Warn(ctx, "Provider key is in ERROR state, transitioning key to ERROR",
+			slog.String("nativeID", ptr.GetSafeDeref(key.NativeID)))
+		return km.transitionPendingKeyToError(ctx, key,
+			"PROVIDER_KEY_ERROR",
+			"Key provisioning failed: provider returned an error state. Delete this key and re-create it.")
+	}
+
+	// If the main key is not yet in PENDING_IMPORT, stay in PENDING_CREATION and retry.
+	if key.State != cmkapi.KeyStatePENDINGIMPORT {
+		log.Debug(ctx, "Main key not yet in PENDING_IMPORT, retrying",
+			slog.String("state", string(key.State)))
+		return errs.Wrap(ErrKeyCreationFailed, ErrKeyNotInPendingImport)
+	}
+
+	// Ensure replica rows exist in DB (idempotent — written on first successful CreateKey).
+	if err := km.ensureReplicaKeysSaved(ctx, key); err != nil {
+		return err
+	}
+
+	// Load the current replica rows and verify all replicas are in PENDING_IMPORT.
+	allReady, err := km.checkReplicaKeyStates(ctx, key, provider)
+	if err != nil {
+		return err
+	}
+	if !allReady {
+		log.Debug(ctx, "Replica keys not yet in PENDING_IMPORT, staying in PENDING_CREATION")
+		return errs.Wrap(ErrKeyCreationFailed, ErrReplicaKeysNotReady)
+	}
+
 	// Persist the updated key (NativeID and State set by createManagedProviderKey)
 	// and set primary if this is the first key for the configuration.
-	err = km.repo.Transaction(ctx, func(ctx context.Context) error {
+	if err := km.repo.Transaction(ctx, func(ctx context.Context) error {
 		_, err := km.repo.Patch(ctx, key, *repo.NewQuery().UpdateAll(true))
 		if err != nil {
 			return errs.Wrap(ErrUpdateKeyDB, err)
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 
@@ -766,6 +809,121 @@ func (km *KeyManager) syncPendingCreationKey(ctx context.Context, key *model.Key
 	km.metrics.RecordTransition(ctx, string(key.KeyType), "PENDING_CREATION", string(key.State), "provision_success")
 
 	return nil
+}
+
+// ensureReplicaKeysSaved writes replica_keys rows returned by CreateKey the first time.
+func (km *KeyManager) ensureReplicaKeysSaved(ctx context.Context, key *model.Key) error {
+	if len(key.ReplicaKeys) == 0 {
+		return nil
+	}
+
+	// Load what is already persisted.
+	existing, err := repo.GetKeyWithReplicas(ctx, km.repo, key.ID)
+	if err != nil && !errors.Is(err, repo.ErrNotFound) {
+		return errs.Wrap(ErrGetKeyDB, err)
+	}
+	if existing != nil && len(existing.ReplicaKeys) > 0 {
+		return nil // already saved from a previous sync attempt
+	}
+
+	return km.repo.Transaction(ctx, func(ctx context.Context) error {
+		return repo.SaveReplicaKeys(ctx, km.repo, key.ReplicaKeys)
+	})
+}
+
+func toModelReplicaKeys(keyID uuid.UUID, src []keymanagement.ReplicaKey) []model.ReplicaKey {
+	rows := make([]model.ReplicaKey, 0, len(src))
+	for _, r := range src {
+		rows = append(rows, model.ReplicaKey{
+			ID:       uuid.New(),
+			KeyID:    keyID,
+			NativeID: r.ID,
+			Region:   r.Region,
+			Status:   r.Status,
+		})
+	}
+	return rows
+}
+
+// checkReplicaKeyStates calls GetKey on the main key and inspects the replica statuses
+// returned in the response. Returns true only when every replica is in PENDING_IMPORT state.
+// Returns false (without error) when any replica is not yet ready, so the caller can retry.
+func (km *KeyManager) checkReplicaKeyStates(
+	ctx context.Context,
+	key *model.Key,
+	provider *ProviderConfig,
+) (bool, error) {
+	keyWithReplicas, err := repo.GetKeyWithReplicas(ctx, km.repo, key.ID)
+	if err != nil {
+		return false, errs.Wrap(ErrGetKeyDB, err)
+	}
+	if len(keyWithReplicas.ReplicaKeys) == 0 {
+		return true, nil // no replicas configured, nothing to wait for
+	}
+
+	mainResp, err := provider.Client.GetKey(ctx, &keymanagement.GetKeyRequest{
+		Parameters: keymanagement.RequestParameters{
+			Config: common.KeystoreConfig{Values: provider.Config.Values},
+			KeyID:  *key.NativeID,
+		},
+	})
+	if err != nil {
+		log.Warn(ctx, "Failed to get main key state for replica check", log.ErrorAttr(err))
+		return false, nil // retryable
+	}
+
+	// Index replica statuses by ID for O(1) lookup.
+	replicaStatusByID := make(map[string]string, len(mainResp.ReplicaKeys))
+	for _, r := range mainResp.ReplicaKeys {
+		replicaStatusByID[r.ID] = r.Status
+	}
+
+	toUpdate, ready := km.collectReplicaStatusUpdates(ctx, keyWithReplicas.ReplicaKeys, replicaStatusByID)
+	if !ready {
+		return false, nil
+	}
+
+	if len(toUpdate) > 0 {
+		if err := repo.UpdateReplicaKeyStatuses(ctx, km.repo, toUpdate); err != nil {
+			log.Warn(ctx, "Failed to persist replica key statuses", log.ErrorAttr(err))
+		}
+	}
+
+	return true, nil
+}
+
+// collectReplicaStatusUpdates checks each replica against the provider response and collects
+// rows whose persisted status needs updating. Returns ready=false when any replica is not yet
+// in PENDING_IMPORT, so the caller can retry without updating anything.
+func (km *KeyManager) collectReplicaStatusUpdates(
+	ctx context.Context,
+	replicas []model.ReplicaKey,
+	statusByID map[string]string,
+) ([]model.ReplicaKey, bool) {
+	var toUpdate []model.ReplicaKey
+	for _, replica := range replicas {
+		status, found := statusByID[replica.NativeID]
+		if !found {
+			log.Debug(ctx, "Replica ID not yet present in GetKey response",
+				slog.String("region", replica.Region),
+				slog.String("nativeID", replica.NativeID),
+			)
+			return nil, false
+		}
+		if cmkapi.KeyState(status) != cmkapi.KeyStatePENDINGIMPORT {
+			log.Debug(ctx, "Replica key not yet in PENDING_IMPORT",
+				slog.String("region", replica.Region),
+				slog.String("state", status),
+			)
+			return nil, false
+		}
+		if replica.Status != status {
+			updated := replica
+			updated.Status = status
+			toUpdate = append(toUpdate, updated)
+		}
+	}
+	return toUpdate, true
 }
 
 // checkConnectedSystems rejects deletion of a primary key whose config still has connected
@@ -911,9 +1069,10 @@ func (km *KeyManager) createOrRecoverProviderKey(
 		return err
 	}
 	log.Info(ctx, "Provider key already exists (prior partial attempt), recovering NativeID")
-	if recovErr := km.recoverExistingProviderKey(ctx, key, provider); recovErr != nil {
-		log.Info(ctx, "Recovery of existing provider key failed, will retry", log.ErrorAttr(recovErr))
-		return recovErr
+
+	if err := km.recoverExistingProviderKey(ctx, key, provider); err != nil {
+		log.Info(ctx, "Recovery of existing provider key failed, will retry", log.ErrorAttr(err))
+		return err
 	}
 	return nil
 }
@@ -1137,6 +1296,11 @@ func (km *KeyManager) createManagedProviderKey(
 ) error {
 	var keyResp *keymanagement.CreateKeyResponse
 
+	var replicaRegions []string
+	if km.tenantConfigs.cfg != nil {
+		replicaRegions = km.tenantConfigs.cfg.KeystorePool.ReplicaRegions
+	}
+
 	err := retry.New(
 		retry.RetryIf(func(err error) bool {
 			return errors.Is(err, keymanagement.ErrProviderAuthenticationFailed)
@@ -1151,11 +1315,12 @@ func (km *KeyManager) createManagedProviderKey(
 		var err error
 		keyID := key.ID.String()
 		keyResp, err = provider.Client.CreateKey(ctx, &keymanagement.CreateKeyRequest{
-			Config:       common.KeystoreConfig{Values: provider.Config.Values},
-			KeyAlgorithm: convertToAPIKeyAlgorithm(key.Algorithm),
-			ID:           &keyID,
-			Region:       key.Region,
-			KeyType:      convertToAPIKeyType(key.KeyType),
+			Config:         common.KeystoreConfig{Values: provider.Config.Values},
+			KeyAlgorithm:   convertToAPIKeyAlgorithm(key.Algorithm),
+			ID:             &keyID,
+			Region:         key.Region,
+			KeyType:        convertToAPIKeyType(key.KeyType),
+			ReplicaRegions: replicaRegions,
 		})
 		return err
 	})
@@ -1165,6 +1330,7 @@ func (km *KeyManager) createManagedProviderKey(
 
 	key.NativeID = &keyResp.KeyID
 	key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
+	key.ReplicaKeys = toModelReplicaKeys(key.ID, keyResp.ReplicaKeys)
 
 	return nil
 }
@@ -1189,6 +1355,7 @@ func (km *KeyManager) recoverExistingProviderKey(
 
 	key.NativeID = &keyResp.KeyID
 	key.State = mapProviderKeyState(key.KeyType, keyResp.Status)
+	key.ReplicaKeys = toModelReplicaKeys(key.ID, keyResp.ReplicaKeys)
 
 	return nil
 }

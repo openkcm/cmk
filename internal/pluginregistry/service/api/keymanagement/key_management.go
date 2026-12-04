@@ -67,6 +67,12 @@ type GetKeyRequest struct {
 	Parameters RequestParameters
 }
 
+type ReplicaKey struct {
+	ID     string
+	Region string
+	Status string
+}
+
 type GetKeyResponse struct {
 	// V1 Fields
 	KeyID              string
@@ -75,6 +81,7 @@ type GetKeyResponse struct {
 	Usage              string
 	LatestKeyVersionId string
 	RotationTime       *time.Time // Timestamp of last rotation
+	ReplicaKeys        []ReplicaKey
 }
 
 type GetKeyVersionsRequest struct {
@@ -90,17 +97,19 @@ type GetKeyVersionsResponse struct {
 // CreateKeyRequest contains parameters for key creation
 type CreateKeyRequest struct {
 	// V1 Fields
-	Config       common.KeystoreConfig
-	KeyAlgorithm KeyAlgorithm
-	ID           *string
-	Region       string
-	KeyType      KeyType
+	Config         common.KeystoreConfig
+	KeyAlgorithm   KeyAlgorithm
+	ID             *string
+	Region         string
+	KeyType        KeyType
+	ReplicaRegions []string
 }
 
 type CreateKeyResponse struct {
 	// V1 Fields
-	KeyID  string
-	Status string
+	KeyID       string
+	Status      string
+	ReplicaKeys []ReplicaKey
 }
 
 // DeleteKeyRequest contains parameters for key deletion

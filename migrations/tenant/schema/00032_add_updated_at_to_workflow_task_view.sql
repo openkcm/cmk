@@ -19,7 +19,8 @@ FROM workflow_tasks wt
          JOIN workflows w ON wt.workflow_id = w.id;
 
 -- +goose Down
-CREATE OR REPLACE VIEW workflow_task_view AS
+DROP VIEW IF EXISTS workflow_task_view;
+CREATE VIEW workflow_task_view AS
 SELECT wt.id,
        wt.workflow_id,
        wt.user_id,

@@ -12,6 +12,8 @@ type ReplicaKey struct {
 	ID       uuid.UUID `gorm:"type:uuid;primaryKey"`
 	KeyID    uuid.UUID `gorm:"type:uuid;not null"`
 	NativeID string    `gorm:"type:varchar(255);not null"`
+	Region   string    `gorm:"type:varchar(50);not null"`
+	Status   string    `gorm:"type:varchar(50);not null;default:''"`
 }
 
 func (ReplicaKey) TableName() string {

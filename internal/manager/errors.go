@@ -181,6 +181,9 @@ var (
 
 	ErrEmptyTenantID = errors.New("tenantID cannot be empty")
 
+	ErrKeyNotInPendingImport = errors.New("key state is not PENDING_IMPORT")
+	ErrReplicaKeysNotReady   = errors.New("replica keys not yet in PENDING_IMPORT state")
+
 	ErrPoolIsDrained             = errors.New("pool is drained")
 	ErrCouldNotSaveConfiguration = errors.New("could not save configuration")
 	ErrOnboardingInProgress      = errors.New("another onboarding is already in progress")

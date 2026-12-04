@@ -1112,9 +1112,10 @@ func TestSchemaMigrations(t *testing.T) {
 				return func(con *multitenancy.DB) error {
 					assert.True(t, con.Migrator().HasTable(&model.ReplicaKey{}))
 					err := con.Transaction(func(tx *multitenancy.DB) error {
-						return tx.Create(&model.ReplicaKey{
-							ID: uuid.New(), KeyID: uuid.New(), NativeID: "orphan",
-						}).Error
+						return tx.Exec(
+							`INSERT INTO replica_keys (id, key_id, native_id) VALUES (gen_random_uuid(), ?, 'orphan')`,
+							uuid.New(),
+						).Error
 					})
 					assert.ErrorContains(t, err, "fk_keys_native_entries")
 					return nil
@@ -1145,6 +1146,63 @@ func TestSchemaMigrations(t *testing.T) {
 			downgrade: true,
 			target:    db.TenantTarget,
 			version:   31,
+		},
+		{
+			name:      "Should up tenant/00032_add_updated_at_to_workflow_task_view.sql",
+			downgrade: false,
+			target:    db.TenantTarget,
+			version:   32,
+		},
+		{
+			name:      "Should down tenant/00032_add_updated_at_to_workflow_task_view.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   32,
+		},
+		{
+			name:    "Should up tenant/00033_add_region_and_status_to_replica_keys.sql",
+			target:  db.TenantTarget,
+			version: 33,
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var regionExists, statusExists bool
+					err := con.Raw(`
+						SELECT
+							EXISTS (SELECT 1 FROM information_schema.columns
+								WHERE table_name = 'replica_keys' AND column_name = 'region'),
+							EXISTS (SELECT 1 FROM information_schema.columns
+								WHERE table_name = 'replica_keys' AND column_name = 'status')
+					`).Row().Scan(&regionExists, &statusExists)
+					assert.NoError(t, err)
+					assert.True(t, regionExists, "region column must exist")
+					assert.True(t, statusExists, "status column must exist")
+					return nil
+				}
+			},
+		},
+		{
+			name:      "Should down tenant/00033_add_region_and_status_to_replica_keys.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   33,
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var regionExists, statusExists bool
+					err := con.Raw(`
+						SELECT
+							EXISTS (SELECT 1 FROM information_schema.columns
+								WHERE table_name = 'replica_keys' AND column_name = 'region'),
+							EXISTS (SELECT 1 FROM information_schema.columns
+								WHERE table_name = 'replica_keys' AND column_name = 'status')
+					`).Row().Scan(&regionExists, &statusExists)
+					assert.NoError(t, err)
+					assert.False(t, regionExists, "region column must be dropped")
+					assert.False(t, statusExists, "status column must be dropped")
+					return nil
+				}
+			},
 		},
 	}
 	for _, tt := range tests {
