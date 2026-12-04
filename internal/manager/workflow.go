@@ -2074,7 +2074,12 @@ func (w *WorkflowManager) createAutoAssignApproversAsyncTask(
 			return errs.Wrap(ErrCreateApproverAssignTask, err)
 		}
 
-		task := asynq.NewTask(config.TypeWorkflowAutoAssign, payloadBytes)
+		signed, err := w.asyncClient.Sign(ctx, payloadBytes)
+		if err != nil {
+			return errs.Wrap(ErrCreateApproverAssignTask, err)
+		}
+
+		task := asynq.NewTask(config.TypeWorkflowAutoAssign, signed)
 
 		info, err := w.asyncClient.Enqueue(task)
 		if err != nil {

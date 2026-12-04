@@ -6,13 +6,18 @@ import (
 	"errors"
 
 	"github.com/openkcm/common-sdk/pkg/auth"
+	"github.com/openkcm/common-sdk/pkg/jwtsigning"
 
 	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/errs"
 	ctxUtils "github.com/openkcm/cmk/utils/context"
 )
 
-var ErrParsingPayload = errors.New("could not parse task payload")
+var (
+	ErrParsingPayload   = errors.New("could not parse task payload")
+	ErrMissingSignature = errors.New("task payload is not signed")
+	ErrInvalidSignature = errors.New("task payload signature is invalid")
+)
 
 // TaskPayload represents the payload for an async task, including tenant context.
 type TaskPayload struct {
@@ -68,8 +73,62 @@ func (p *TaskPayload) ToBytes() ([]byte, error) {
 	return data, nil
 }
 
+// SignPayload returns data wrapped in a signed envelope, or data unchanged when
+// signer is nil (signing disabled).
+func SignPayload(ctx context.Context, signer *jwtsigning.Signer, data []byte) ([]byte, error) {
+	if signer == nil {
+		return data, nil
+	}
+
+	token, err := signer.Sign(ctx, data)
+	if err != nil {
+		return nil, errs.Wrap(ErrParsingPayload, err)
+	}
+
+	return json.Marshal(signedEnvelope{Payload: data, Token: token})
+}
+
+// UnwrapAndVerify returns the inner payload only after its signature verifies;
+// a nil verifier returns data unchanged (verification disabled). It never returns
+// an unverified payload alongside an error.
+func UnwrapAndVerify(ctx context.Context, verifier *jwtsigning.Verifier, data []byte) ([]byte, error) {
+	if verifier == nil {
+		return data, nil
+	}
+
+	env, ok := decodeEnvelope(data)
+	if !ok {
+		return nil, ErrMissingSignature
+	}
+
+	if err := verifier.Verify(ctx, env.Token, env.Payload); err != nil {
+		return nil, errs.Wrap(ErrInvalidSignature, err)
+	}
+
+	return env.Payload, nil
+}
+
+type signedEnvelope struct {
+	Payload []byte `json:"payload"`
+	Token   string `json:"token"`
+}
+
+func decodeEnvelope(data []byte) (signedEnvelope, bool) {
+	var env signedEnvelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return signedEnvelope{}, false
+	}
+	if env.Token == "" || len(env.Payload) == 0 {
+		return signedEnvelope{}, false
+	}
+	return env, true
+}
+
 // TenantListPayload represents a payload containing a list of tenant IDs.
 // Can be used to trigger multi-tenant tasks to process specific tenants.
+//
+// It is deliberately not signed: it carries no caller identity, and its
+// tenant selection is validated against existing tenants by ProcessTenantsInBatch.
 type TenantListPayload struct {
 	TenantIDs []string
 }

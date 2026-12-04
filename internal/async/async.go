@@ -10,6 +10,7 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/openkcm/common-sdk/pkg/commoncfg"
+	"github.com/openkcm/common-sdk/pkg/jwtsigning"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 
@@ -18,7 +19,9 @@ import (
 	"github.com/openkcm/cmk/internal/errs"
 	"github.com/openkcm/cmk/internal/log"
 	"github.com/openkcm/cmk/internal/repo"
+	asyncUtils "github.com/openkcm/cmk/utils/async"
 	cmkcontext "github.com/openkcm/cmk/utils/context"
+	"github.com/openkcm/cmk/utils/crypto"
 )
 
 const (
@@ -64,6 +67,7 @@ type Client interface {
 	Enqueue(task *asynq.Task, opts ...asynq.Option) (*asynq.TaskInfo, error)
 	EnqueueContext(ctx context.Context, task *asynq.Task, opts ...asynq.Option) (*asynq.TaskInfo, error)
 	Ping() error
+	Sign(ctx context.Context, payload []byte) ([]byte, error)
 }
 
 // App manages task processing, scheduling, and worker functionality
@@ -76,12 +80,34 @@ type App struct {
 	tasks          map[string]TaskHandler
 	middlewares    []Middleware
 	cfg            *conf.Config
+	signer         *jwtsigning.Signer
+	verifier       *jwtsigning.Verifier
+}
+
+type signingClient struct {
+	*asynq.Client
+
+	signer *jwtsigning.Signer
+}
+
+func (c *signingClient) Sign(ctx context.Context, payload []byte) ([]byte, error) {
+	return asyncUtils.SignPayload(ctx, c.signer, payload)
 }
 
 // New creates a new instance of App
 //
 //nolint:cyclop,funlen
 func New(cfg *conf.Config) (*App, error) {
+	var signer *jwtsigning.Signer
+	var verifier *jwtsigning.Verifier
+	if cfg.Scheduler.AsyncSigning.Enabled {
+		s, v, err := crypto.NewSinatureHandler(cfg.Scheduler.AsyncSigning.SigningKey, cfg.Scheduler.AsyncSigning.TrustedKeys)
+		if err != nil {
+			return nil, err
+		}
+		signer, verifier = s, v
+	}
+
 	taskQueueCfg := cfg.Scheduler.TaskQueue
 
 	taskQueueHost, err := commoncfg.LoadValueFromSourceRef(taskQueueCfg.Host)
@@ -149,6 +175,8 @@ func New(cfg *conf.Config) (*App, error) {
 		tasks:       make(map[string]TaskHandler),
 		middlewares: getMiddlewares(*cfg),
 		cfg:         cfg,
+		signer:      signer,
+		verifier:    verifier,
 	}, nil
 }
 
@@ -193,6 +221,7 @@ func (a *App) RunWorker(ctx context.Context, r repo.Repo) error {
 	log.Info(ctx, "Starting async worker")
 
 	SetTenantValidationRepo(r)
+	SetAsyncVerifier(a.verifier)
 
 	a.asynqServer = asynq.NewServerFromRedisClient(a.redisClient, a.asynqServerCfg)
 
@@ -288,8 +317,8 @@ func (a *App) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) Client() *asynq.Client {
-	return a.asynqClient
+func (a *App) Client() Client {
+	return &signingClient{Client: a.asynqClient, signer: a.signer}
 }
 
 func (a *App) Inspector() *asynq.Inspector {

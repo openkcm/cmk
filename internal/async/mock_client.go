@@ -29,6 +29,10 @@ func (m *MockClient) Ping() error {
 	return nil
 }
 
+func (m *MockClient) Sign(_ context.Context, payload []byte) ([]byte, error) {
+	return payload, nil
+}
+
 func (m *MockClient) enqueue(task *asynq.Task, _ []asynq.Option) (*asynq.TaskInfo, error) {
 	m.EnqueueCallCount++
 

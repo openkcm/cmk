@@ -61,6 +61,15 @@ type Config struct {
 	Notification Notification `yaml:"notification"`
 }
 
+// AsyncSigning configures signing of async task payloads. When enabled, CMK signs
+// each task payload with SigningKey and verifies incoming payloads against
+// TrustedKeys.
+type AsyncSigning struct {
+	Enabled     bool         `yaml:"enabled"`
+	SigningKey  MessageKey   `yaml:"signingKey"`
+	TrustedKeys []MessageKey `yaml:"trustedKeys"`
+}
+
 type ContextModels struct {
 	System System `yaml:"system"`
 }
@@ -159,9 +168,10 @@ func (c *Certificates) Validate() error {
 
 // Scheduler holds a scheduler config
 type Scheduler struct {
-	TaskQueue Redis
-	Tasks     []Task
-	taskMap   map[string]Task
+	TaskQueue    Redis
+	AsyncSigning AsyncSigning `yaml:"asyncSigning"`
+	Tasks        []Task
+	taskMap      map[string]Task
 }
 
 func (s *Scheduler) Validate() error {

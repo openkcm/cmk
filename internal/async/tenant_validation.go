@@ -6,8 +6,11 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/openkcm/common-sdk/pkg/jwtsigning"
+
 	"github.com/openkcm/cmk/internal/model"
 	"github.com/openkcm/cmk/internal/repo"
+	asyncUtils "github.com/openkcm/cmk/utils/async"
 )
 
 // tenantValidationRepo is the process-wide repo used to confirm a payload's
@@ -15,6 +18,34 @@ import (
 // the existence check (the empty-ID guard still applies), so an unconfigured
 // deployment keeps working.
 var tenantValidationRepo atomic.Pointer[repoHolder]
+
+// asyncVerifier is the process-wide verifier for signed task payloads. It is nil
+// until SetAsyncVerifier runs; a nil verifier skips verification, so an
+// unconfigured deployment keeps working.
+var asyncVerifier atomic.Pointer[verifierHolder]
+
+type verifierHolder struct{ verifier *jwtsigning.Verifier }
+
+// SetAsyncVerifier installs the process-wide verifier for signed task payloads.
+// Call once at startup.
+func SetAsyncVerifier(v *jwtsigning.Verifier) {
+	if v == nil {
+		asyncVerifier.Store(nil)
+	} else {
+		asyncVerifier.Store(&verifierHolder{verifier: v})
+	}
+}
+
+func defaultAsyncVerifier() *jwtsigning.Verifier {
+	if h := asyncVerifier.Load(); h != nil {
+		return h.verifier
+	}
+	return nil
+}
+
+func VerifyTaskPayload(ctx context.Context, data []byte) ([]byte, error) {
+	return asyncUtils.UnwrapAndVerify(ctx, defaultAsyncVerifier(), data)
+}
 
 type repoHolder struct{ repo repo.Repo }
 
