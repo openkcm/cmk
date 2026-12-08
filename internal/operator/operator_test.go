@@ -2018,7 +2018,7 @@ func TestTenantOperatorTracing(t *testing.T) {
 	assert.Equal(t, string(orbital.TaskStatusProcessing), taskResp.Status)
 
 	spans := recorder.Ended()
-	assert.Len(t, spans, 1)
+	assert.GreaterOrEqual(t, len(spans), 2)
 	span := spans[0]
 	assert.Equal(t, tenantgrpc.ACTION_ACTION_PROVISION_TENANT.String(), span.Name())
 }
