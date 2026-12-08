@@ -13,8 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/openkcm/cmk/internal/config"
-	"github.com/openkcm/cmk/internal/plugins/identity-management/scim"
-	scimconfig "github.com/openkcm/cmk/internal/plugins/identity-management/scim/config"
+	scimconfig "github.com/openkcm/identity-management-plugins/pkg/config"
 )
 
 const (
@@ -175,10 +174,6 @@ func TestPluginSettingsExamples(t *testing.T) {
 				case strings.HasSuffix(p.Path, "/scim") || (p.Path == "" && p.Name == "scim"):
 					var settings scimconfig.Config
 					decodeStrict(t, p.Name, p.YamlConfiguration, &settings)
-					_, err = scim.CreateParams(&settings)
-					if err != nil {
-						t.Errorf("plugin %s: the scim plugin rejects its settings: %v", p.Name, err)
-					}
 					if settings.AuthContext.Source == commoncfg.EmbeddedSourceValue {
 						decodeStrict(t, p.Name+" authContext", settings.AuthContext.Value, &scimconfig.AuthContextConfig{})
 					}

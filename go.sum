@@ -340,6 +340,8 @@ github.com/openkcm/api-sdk v0.23.0 h1:z87dKPX1rla2YBJWLMV7BtWWSVAxht9qMthS2U1hAr
 github.com/openkcm/api-sdk v0.23.0/go.mod h1:UOhfPV42lG0pWwu/uJQz4mGYi8a+EoGHf+RJSc7GhLU=
 github.com/openkcm/common-sdk v1.23.1 h1:Er1v3hMVO71Eh3EzI/3Os4cXLYOr5XS1aK4VvBiWeyc=
 github.com/openkcm/common-sdk v1.23.1/go.mod h1:ZA+DsgFVKzdSWl+Iq46dgNkFkVkye6stAg9RiYMqyOI=
+github.com/openkcm/identity-management-plugins v0.6.2 h1:z4iTix9EfSjY3PLhP42jBquxpPxBMPuVEk9VWrzEROs=
+github.com/openkcm/identity-management-plugins v0.6.2/go.mod h1:OgwSws3Ssz6D9O08iopteD3jZJ6AJgnnYxLEvPd3dvU=
 github.com/openkcm/orbital v0.7.0 h1:QIjRvynQpF7NBs2x7qZX/p7dKy7Q9JvKuLEQlr+Mvkw=
 github.com/openkcm/orbital v0.7.0/go.mod h1:gAS85FpmCdVzjUfkZmHjVZNFRHOw+4vnQcSGiY8tPCQ=
 github.com/openkcm/plugin-sdk v0.19.2 h1:8ON1PMvT4OvFg//OOah1bsBsHaLdh35fzV0y5SKPO6w=
@@ -351,8 +353,6 @@ github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdD
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pierrec/lz4/v4 v4.1.33 h1:GjG1TJ1V4IzKP8L96muuuDNpTwd7D+l2ccXrjAbe014=
 github.com/pierrec/lz4/v4 v4.1.33/go.mod h1:7SE9MC2STkNtL4PIwGhjmyVwvILaGI9/COYQNBhKM/c=
-github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
-github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pkg/xattr v0.4.12 h1:rRTkSyFNTRElv6pkA3zpjHpQ90p/OdHQC1GmGh1aTjM=
 github.com/pkg/xattr v0.4.12/go.mod h1:di8WF84zAKk8jzR1UBTEWh9AUlIZZ7M/JNt8e9B6ktU=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=

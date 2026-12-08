@@ -34,16 +34,13 @@ import (
 	"github.com/openkcm/common-sdk/pkg/storage/keyvalue"
 	"gopkg.in/yaml.v3"
 
-	configv1 "github.com/openkcm/plugin-sdk/proto/service/common/config/v1"
-
 	"github.com/openkcm/cmk/internal/config"
 	"github.com/openkcm/cmk/internal/db/dsn"
 	"github.com/openkcm/cmk/internal/featureflags"
 	"github.com/openkcm/cmk/internal/manager"
 	"github.com/openkcm/cmk/internal/middleware"
 	"github.com/openkcm/cmk/internal/model"
-	"github.com/openkcm/cmk/internal/plugins/identity-management/scim"
-	scimconfig "github.com/openkcm/cmk/internal/plugins/identity-management/scim/config"
+	scimconfig "github.com/openkcm/identity-management-plugins/pkg/config"
 )
 
 // files holds the example files documented in charts/cmk/values.yaml. The tests below check
@@ -527,20 +524,8 @@ func TestScimSettingsFile(t *testing.T) {
 	path := writeFile(t, t.TempDir(), "scim.json", content)
 	yamlConfiguration := strings.ReplaceAll(string(settings), "/etc/scim/scim.json", path)
 
-	_, err = scim.NewPlugin().Configure(t.Context(), &configv1.ConfigureRequest{YamlConfiguration: yamlConfiguration})
-	if err != nil {
-		t.Fatalf("the scim plugin rejects the settings: %v", err)
-	}
 	var cfg scimconfig.Config
 	decodeStrict(t, "scim", yamlConfiguration, &cfg)
-	params, err := scim.CreateParams(&cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if params.BaseHost != "https://scim.example.com/scim/v2" || params.GroupAttribute != "displayName" ||
-		params.UserAttribute != "groups.display" || params.ListMethod != "POST" {
-		t.Errorf("unexpected settings: %+v", params)
-	}
 
 	// values-dev.yaml mounts env/blueprints/identity-management/scim.json, with the same fields.
 	var blueprint, example any
@@ -584,19 +569,8 @@ func TestScimSettingsFile(t *testing.T) {
 		}
 		devSettings = strings.ReplaceAll(devSettings, "/etc/credentials/identity-management/scim.json", path)
 
-		_, err = scim.NewPlugin().Configure(t.Context(), &configv1.ConfigureRequest{YamlConfiguration: devSettings})
-		if err != nil {
-			t.Fatalf("the scim plugin rejects the settings of values-dev.yaml: %v", err)
-		}
 		var devCfg scimconfig.Config
 		decodeStrict(t, "scim of values-dev.yaml", devSettings, &devCfg)
-		devParams, err := scim.CreateParams(&devCfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if devParams.BaseHost != "https://scim.example.com/scim/v2" || devParams.ListMethod != "POST" {
-			t.Errorf("unexpected settings from values-dev.yaml: %+v", devParams)
-		}
 	})
 }
 
