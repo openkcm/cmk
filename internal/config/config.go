@@ -29,6 +29,8 @@ var (
 	ErrTenantLimitsSystemsBelowMinimum   = errors.New("tenant limits systems must be at least 1")
 	ErrTenantLimitsKeyBelowMinimum       = errors.New("tenant limits keys must be at least 1")
 	ErrTenantLimitsKeyConfigBelowMinimum = errors.New("tenant limits key configs must be at least 1")
+
+	ErrKeystoreInvalidDefaultRegion = errors.New("keystore default region must match a supported region technicalName")
 )
 
 // Config holds all application configuration parameters
@@ -84,6 +86,13 @@ func (c *Config) Validate() error {
 	err = c.Tenant.Validate()
 	if err != nil {
 		return errs.Wrap(ErrConfigurationValuesError, err)
+	}
+
+	if len(c.KeystorePool.SupportedRegions) > 0 || c.KeystorePool.DefaultRegion != "" {
+		err = c.KeystorePool.Validate()
+		if err != nil {
+			return errs.Wrap(ErrConfigurationValuesError, err)
+		}
 	}
 
 	return nil
@@ -479,6 +488,16 @@ type KeystorePool struct {
 	Size             int           `yaml:"size" default:"5"`
 	Interval         time.Duration `yaml:"interval" default:"1h"`
 	SupportedRegions []Region      `yaml:"supportedRegions" json:"supportedRegions"`
+	DefaultRegion    string        `yaml:"defaultRegion" json:"defaultRegion"`
+}
+
+func (ks *KeystorePool) Validate() error {
+	for _, region := range ks.SupportedRegions {
+		if region.TechnicalName == ks.DefaultRegion {
+			return nil
+		}
+	}
+	return ErrKeystoreInvalidDefaultRegion
 }
 
 type Landscape struct {

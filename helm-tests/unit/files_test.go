@@ -457,7 +457,10 @@ func TestCryptoLayerAndSystemPropertiesFiles(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "config.yaml", "cryptoLayer:\n"+
 			"  certX509Trusts: { source: file, file: { path: "+trustsPath+", format: yaml } }\n"+
-			"configurableContext: { source: file, file: { path: "+system+", format: yaml } }\n")
+			"configurableContext: { source: file, file: { path: "+system+", format: yaml } }\n"+
+			"keystorePool:\n"+
+			"  defaultRegion: eu-central-1\n"+
+			"  supportedRegions: [{ name: Europe (Frankfurt), technicalName: eu-central-1 }]\n")
 		return config.LoadConfig(commoncfg.WithPaths(dir))
 	}
 
