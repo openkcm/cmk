@@ -273,6 +273,15 @@ tenant:
   keyLimit: 10
   keyConfigLimit: 5
 
+landscape:
+  name: local-dev
+  region: local
+  # Provider keys are case-sensitive and uppercase. Absent provider -> default 5; -1 -> unlimited.
+  maxKeyVersions:
+    AWS: 10
+    GCP: 5
+    FORTANIX: -1
+
 notification:
   serviceName: "Key Management Service"
   portalName: "CMK Portal"

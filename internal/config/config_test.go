@@ -296,6 +296,12 @@ func TestValidateConfig(t *testing.T) {
 			cfg.KeystorePool.DefaultRegion = "eu-central-1"
 			assert.ErrorIs(t, cfg.Validate(), config.ErrKeystoreInvalidDefaultRegion)
 		})
+
+		t.Run("invalid landscape maxKeyVersions is rejected", func(t *testing.T) {
+			cfg := cfg
+			cfg.Landscape = config.Landscape{MaxKeyVersions: map[string]int{"AWS": 0}}
+			assert.ErrorIs(t, cfg.Validate(), config.ErrInvalidMaxKeyVersions)
+		})
 	})
 
 	t.Run("Should error on invalid tenant config", func(t *testing.T) {
@@ -380,6 +386,54 @@ func TestValidateTenantManager(t *testing.T) {
 				return
 			}
 
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestLandscapeGetMaxVersionsForProvider(t *testing.T) {
+	tests := []struct {
+		name     string
+		versions map[string]int
+		provider string
+		want     int
+	}{
+		{"nil map falls back to default", nil, "AWS", config.DefaultMaxKeyVersions},
+		{"unconfigured provider falls back to default", map[string]int{"AWS": 10}, "GCP", config.DefaultMaxKeyVersions},
+		{"configured provider", map[string]int{"AWS": 10, "GCP": 3}, "GCP", 3},
+		{"unlimited is returned as-is", map[string]int{"FORTANIX": config.UnlimitedKeyVersions}, "FORTANIX", config.UnlimitedKeyVersions},
+		{"lookup is case-sensitive", map[string]int{"AWS": 10}, "aws", config.DefaultMaxKeyVersions},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := config.Landscape{MaxKeyVersions: tt.versions}
+			assert.Equal(t, tt.want, l.GetMaxVersionsForProvider(tt.provider))
+		})
+	}
+}
+
+func TestLandscapeValidate(t *testing.T) {
+	tests := []struct {
+		name     string
+		versions map[string]int
+		wantErr  bool
+	}{
+		{"nil map is valid", nil, false},
+		{"positive limits are valid", map[string]int{"AWS": 10, "GCP": 1}, false},
+		{"unlimited is valid", map[string]int{"FORTANIX": config.UnlimitedKeyVersions}, false},
+		{"zero is rejected", map[string]int{"AWS": 0}, true},
+		{"negative other than unlimited is rejected", map[string]int{"AWS": -2}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := config.Landscape{MaxKeyVersions: tt.versions}
+			err := l.Validate()
+			if tt.wantErr {
+				assert.ErrorIs(t, err, config.ErrInvalidMaxKeyVersions)
+				return
+			}
 			assert.NoError(t, err)
 		})
 	}

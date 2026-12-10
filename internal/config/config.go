@@ -31,6 +31,8 @@ var (
 	ErrTenantLimitsKeyConfigBelowMinimum = errors.New("tenant limits key configs must be at least 1")
 
 	ErrKeystoreInvalidDefaultRegion = errors.New("keystore default region must match a supported region technicalName")
+
+	ErrInvalidMaxKeyVersions = errors.New("maxKeyVersions must be -1 (unlimited) or at least 1")
 )
 
 // Config holds all application configuration parameters
@@ -102,6 +104,11 @@ func (c *Config) Validate() error {
 		if err != nil {
 			return errs.Wrap(ErrConfigurationValuesError, err)
 		}
+	}
+
+	err = c.Landscape.Validate()
+	if err != nil {
+		return errs.Wrap(ErrConfigurationValuesError, err)
 	}
 
 	return nil
@@ -511,9 +518,36 @@ func (ks *KeystorePool) Validate() error {
 }
 
 type Landscape struct {
-	Name      string `yaml:"name"`
-	UIBaseUrl string `yaml:"uiBaseUrl"`
-	Region    string `yaml:"region"`
+	Name           string         `yaml:"name"`
+	UIBaseUrl      string         `yaml:"uiBaseUrl"`
+	Region         string         `yaml:"region"`
+	MaxKeyVersions map[string]int `yaml:"maxKeyVersions"`
+}
+
+const (
+	DefaultMaxKeyVersions = 5
+	UnlimitedKeyVersions  = -1
+)
+
+// GetMaxVersionsForProvider returns the retained-version limit for provider,
+// or DefaultMaxKeyVersions when the provider is not configured.
+func (l *Landscape) GetMaxVersionsForProvider(provider string) int {
+	if limit, ok := l.MaxKeyVersions[provider]; ok {
+		return limit
+	}
+
+	return DefaultMaxKeyVersions
+}
+
+// Validate rejects any maxKeyVersions value that is neither UnlimitedKeyVersions nor positive.
+func (l *Landscape) Validate() error {
+	for _, limit := range l.MaxKeyVersions {
+		if limit != UnlimitedKeyVersions && limit < 1 {
+			return ErrInvalidMaxKeyVersions
+		}
+	}
+
+	return nil
 }
 
 // Notification holds configurable branding and text for email notifications.

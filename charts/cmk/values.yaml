@@ -1755,6 +1755,12 @@ config:
     # -- Region of this installation, for example `aws-qa-eu`. Shown in notifications, sent
     # with key and system tasks, and the locality of new HYOK client certificates.
     region: ""
+    # -- Maximum number of key versions CMK tracks per key, keyed by keystore provider.
+    # Provider names are matched case-sensitively and must be uppercase, for example `AWS`,
+    # `GCP`, `FORTANIX`. The most recent versions up to the limit are kept; older ones are
+    # evicted from the database and no longer returned. A provider absent from this map uses
+    # the default of 5; a value of `-1` keeps all versions. Example: `{ AWS: 10, GCP: 5 }`.
+    maxKeyVersions: {}
 
   # ---------------------------------------------------------------------------
   # tenant: default limits of every tenant of this region. Read by: API server, tenant manager,

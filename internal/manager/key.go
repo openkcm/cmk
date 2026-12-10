@@ -139,7 +139,12 @@ func NewKeyManager(
 	cfg *config.Config,
 	flags FeatureFlags,
 ) *KeyManager {
-	keyVersionManager := NewKeyVersionManager(repo, svcRegistry, tenantConfigs, certManager, cmkAuditor)
+	var landscapeConfig *config.Landscape
+	if cfg != nil {
+		landscapeConfig = &cfg.Landscape
+	}
+
+	keyVersionManager := NewKeyVersionManager(repo, svcRegistry, tenantConfigs, certManager, cmkAuditor, landscapeConfig)
 
 	var (
 		pendingRegTimeout time.Duration
@@ -1770,6 +1775,13 @@ func (km *KeyManager) handleKeyVersions(
 	)
 	if err != nil {
 		return err
+	}
+
+	if err := km.keyVersionManager.EnforceVersionLimit(ctx, key); err != nil {
+		log.Warn(ctx, "failed to enforce key version limit",
+			log.ErrorAttr(err),
+			slog.String("keyID", key.ID.String()),
+			slog.String("provider", key.Provider))
 	}
 
 	if !isNewVersion {
