@@ -296,6 +296,19 @@ func TestValidateConfig(t *testing.T) {
 			cfg.KeystorePool.DefaultRegion = "eu-central-1"
 			assert.ErrorIs(t, cfg.Validate(), config.ErrKeystoreInvalidDefaultRegion)
 		})
+
+		t.Run("invalid landscape providerMaxKeyVersions is rejected", func(t *testing.T) {
+			cfg := cfg
+			cfg.Landscape = config.Landscape{ProviderMaxKeyVersions: map[string]int{"AWS": 0}}
+			assert.ErrorIs(t, cfg.Validate(), config.ErrInvalidMaxKeyVersions)
+		})
+
+		t.Run("invalid landscape defaultMaxKeyVersions is rejected", func(t *testing.T) {
+			cfg := cfg
+			zero := 0
+			cfg.Landscape = config.Landscape{DefaultMaxKeyVersions: &zero}
+			assert.ErrorIs(t, cfg.Validate(), config.ErrInvalidMaxKeyVersions)
+		})
 	})
 
 	t.Run("Should error on invalid tenant config", func(t *testing.T) {
@@ -380,6 +393,67 @@ func TestValidateTenantManager(t *testing.T) {
 				return
 			}
 
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestLandscapeGetMaxVersionsForProvider(t *testing.T) {
+	tests := []struct {
+		name         string
+		versions     map[string]int
+		defaultLimit *int
+		provider     string
+		want         int
+	}{
+		// ProviderMaxKeyVersions behaviour
+		{"nil map falls back to built-in default", nil, nil, "AWS", config.DefaultMaxKeyVersions},
+		{"unconfigured provider falls back to built-in default", map[string]int{"AWS": 10}, nil, "GCP", config.DefaultMaxKeyVersions},
+		{"configured provider is returned", map[string]int{"AWS": 10, "GCP": 3}, nil, "GCP", 3},
+		{"unlimited is returned as-is", map[string]int{"FORTANIX": config.UnlimitedKeyVersions}, nil, "FORTANIX", config.UnlimitedKeyVersions},
+		{"lookup is case-sensitive", map[string]int{"AWS": 10}, nil, "aws", config.DefaultMaxKeyVersions},
+		// DefaultMaxKeyVersions field behaviour
+		{"landscape default is used when provider not in map", nil, new(10), "GCP", 10},
+		{"provider-specific value overrides landscape default", map[string]int{"AWS": 3}, new(10), "AWS", 3},
+		{"landscape default unlimited", nil, new(config.UnlimitedKeyVersions), "GCP", config.UnlimitedKeyVersions},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := config.Landscape{ProviderMaxKeyVersions: tt.versions, DefaultMaxKeyVersions: tt.defaultLimit}
+			assert.Equal(t, tt.want, l.GetMaxVersionsForProvider(tt.provider))
+		})
+	}
+}
+
+func TestLandscapeValidate(t *testing.T) {
+	tests := []struct {
+		name         string
+		versions     map[string]int
+		defaultLimit *int
+		wantErr      bool
+	}{
+		// ProviderMaxKeyVersions validation
+		{"nil map is valid", nil, nil, false},
+		{"positive limits are valid", map[string]int{"AWS": 10, "GCP": 1}, nil, false},
+		{"unlimited is valid", map[string]int{"FORTANIX": config.UnlimitedKeyVersions}, nil, false},
+		{"zero is rejected", map[string]int{"AWS": 0}, nil, true},
+		{"negative other than unlimited is rejected", map[string]int{"AWS": -2}, nil, true},
+		// DefaultMaxKeyVersions validation
+		{"default limit positive is valid", nil, new(10), false},
+		{"default limit unlimited is valid", nil, new(config.UnlimitedKeyVersions), false},
+		{"default limit zero is rejected", nil, new(0), true},
+		{"default limit negative non-unlimited is rejected", nil, new(-2), true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := config.Landscape{ProviderMaxKeyVersions: tt.versions, DefaultMaxKeyVersions: tt.defaultLimit}
+			err := l.Validate()
+			if tt.wantErr {
+				assert.ErrorIs(t, err, config.ErrInvalidMaxKeyVersions)
+				return
+			}
 			assert.NoError(t, err)
 		})
 	}
