@@ -336,8 +336,8 @@ github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
-github.com/openkcm/api-sdk v0.23.0 h1:z87dKPX1rla2YBJWLMV7BtWWSVAxht9qMthS2U1hArU=
-github.com/openkcm/api-sdk v0.23.0/go.mod h1:UOhfPV42lG0pWwu/uJQz4mGYi8a+EoGHf+RJSc7GhLU=
+github.com/openkcm/api-sdk v0.23.1 h1:zfFr7H+MS11vst7BVE962vloYXcCOFjdL/fcYCP6j8I=
+github.com/openkcm/api-sdk v0.23.1/go.mod h1:FWYmkmQ2W2H9NgjEDnIDi/coWvqM0+jEJxBCHyDMei0=
 github.com/openkcm/common-sdk v1.24.0 h1:Z0cJdzwSWz57jQsKKOm68OyPlMtMl8aa44aEg5SS/7I=
 github.com/openkcm/common-sdk v1.24.0/go.mod h1:nBHR6FHdw8D7cYE0oGfgCsNHckHg8Ehxe4LBiVCA8Yg=
 github.com/openkcm/identity-management-plugins v0.6.2 h1:z4iTix9EfSjY3PLhP42jBquxpPxBMPuVEk9VWrzEROs=
