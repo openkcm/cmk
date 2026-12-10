@@ -16,6 +16,8 @@ import (
 )
 
 func TestGetKeyLabels(t *testing.T) {
+	t.Parallel()
+
 	db, m, tenant := setupTest(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -61,6 +63,8 @@ func TestGetKeyLabels(t *testing.T) {
 }
 
 func TestCreateOrUpdateLabel(t *testing.T) {
+	t.Parallel()
+
 	db, m, tenant := setupTest(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -132,6 +136,8 @@ func TestCreateOrUpdateLabel(t *testing.T) {
 }
 
 func TestDeleteKeyLabel(t *testing.T) {
+	t.Parallel()
+
 	db, m, tenant := setupTest(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

@@ -79,6 +79,8 @@ func signedHeadersForAuthClient(
 }
 
 func TestLabelsController_GetKeyLabels(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should get existing labels", func(t *testing.T) {
 		db, sv, tenant, keyStorage := startAPIKeyLabels(t)
 		ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -162,6 +164,8 @@ func TestLabelsController_GetKeyLabels(t *testing.T) {
 }
 
 func TestLabelsController_GetKeyLabelsPagination(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyLabels(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -288,6 +292,8 @@ func TestLabelsController_GetKeyLabelsPagination(t *testing.T) {
 }
 
 func TestLabelsController_CreateOrUpdateLabels(t *testing.T) {
+	t.Parallel()
+
 	type testCase struct {
 		name                         string
 		inputLabels                  []cmkapi.Label
@@ -451,6 +457,8 @@ func TestLabelsController_CreateOrUpdateLabels(t *testing.T) {
 }
 
 func TestLabelsController_DeleteLabel(t *testing.T) {
+	t.Parallel()
+
 	type testCase struct {
 		name                         string
 		doesKeyExist                 bool
@@ -558,6 +566,8 @@ func TestLabelsController_DeleteLabel(t *testing.T) {
 }
 
 func TestLabelsController_DeleteInvalidLabel(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyLabels(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

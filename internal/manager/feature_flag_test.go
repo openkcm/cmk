@@ -43,6 +43,8 @@ func flagsEnabledCfg() *config.Config {
 }
 
 func TestGetTenantConfigsHyokKeystore(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name           string
 		expectedOutput []string
@@ -95,6 +97,8 @@ func TestGetTenantConfigsHyokKeystore(t *testing.T) {
 // ungated and BYOK is governed solely by the allow-byok feature gate; any injected flag
 // values are ignored. Once feature flags are enabled, the flags take precedence instead.
 func TestFeatureFlagsDisabledFallback(t *testing.T) {
+	t.Parallel()
+
 	hyokPlugin := testplugins.WithKeyManagement(testplugins.Name, testplugins.NewTestKeyManagement(true, false))
 
 	t.Run("HYOK stays enabled even though the flag would report false", func(t *testing.T) {

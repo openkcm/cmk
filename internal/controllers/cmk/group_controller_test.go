@@ -34,6 +34,8 @@ func startAPIGroups(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, string, *t
 }
 
 func TestGetGroups(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	repo := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -92,6 +94,8 @@ func TestGetGroups(t *testing.T) {
 }
 
 func TestPostGroups(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	rep := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -200,6 +204,8 @@ func TestPostGroups(t *testing.T) {
 }
 
 func TestDeleteGroup(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	repo := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -272,6 +278,8 @@ func TestDeleteGroup(t *testing.T) {
 }
 
 func TestGetGroupID(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	rep := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -337,6 +345,8 @@ func TestGetGroupID(t *testing.T) {
 }
 
 func TestUpdateGroup(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	repo := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -447,6 +457,8 @@ func TestUpdateGroup(t *testing.T) {
 }
 
 func TestGetGroupsCount(t *testing.T) {
+	t.Parallel()
+
 	db, r, tenant, keyStorage := startAPIGroups(t)
 	repo := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -491,6 +503,8 @@ func TestGetGroupsCount(t *testing.T) {
 }
 
 func TestCheckGroupsIAM(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIGroups(t)
 	r := sql.NewRepository(db)
 

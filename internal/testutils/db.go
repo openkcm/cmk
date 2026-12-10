@@ -167,12 +167,14 @@ func createTemplateDB(tb testing.TB, key templateKey) string {
 	tb.Helper()
 
 	tplName := uniqueName("tpl")
-	_, err := adminSQLDB.ExecContext(tb.Context(), "CREATE DATABASE "+tplName)
+	// DDL identifiers cannot be parameterized; uniqueName("tpl") produces only letters, digits, and underscores.
+	_, err := adminSQLDB.ExecContext(tb.Context(), "CREATE DATABASE "+tplName) // NOSONAR
 	require.NoError(tb, err)
 
 	tplCfg := baseDBCfg
 	tplCfg.Name = tplName
 
+	waitForTestDB(tb, tplCfg)
 	tplCon, err := db.StartDBConnection(tb.Context(), tplCfg, nil, nil)
 	require.NoError(tb, err)
 
@@ -241,13 +243,18 @@ func newTestDBFromTemplate(
 		tplName = createTemplateDB(tb, key)
 		templateDBs[key] = tplName
 	}
-	_, err := adminSQLDB.ExecContext(tb.Context(), fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s;", dbName, tplName))
+	// DDL identifiers cannot be parameterized; both names come from uniqueName (letters, digits, and underscores only).
+	_, err := adminSQLDB.ExecContext( // NOSONAR
+		tb.Context(),
+		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s;", dbName, tplName),
+	)
 	templateMu.Unlock()
 	require.NoError(tb, err)
 
 	cfg.dbCon = baseDBCfg
 	cfg.dbCon.Name = dbName
 
+	waitForTestDB(tb, cfg.dbCon)
 	con, err := db.StartDBConnection(context.Background(), cfg.dbCon, nil, nil)
 	require.NoError(tb, err)
 
@@ -559,11 +566,23 @@ func processNameForDB(n string) string {
 	return name
 }
 
-// newTestDBCon gets a PostgreSQL instance for the tests
-// If cfg.RequiresMultitenancy create a separate database to test multitenancy
-//
-// This is intended for internal use. In most cases please use NewTestDB
-// to setup a DB for unit tests
+func waitForTestDB(tb testing.TB, cfg config.Database) {
+	tb.Helper()
+
+	dsnStr, err := dsn.FromDBConfig(cfg)
+	require.NoError(tb, err)
+	pool, err := stdsql.Open(constants.DBDriver, dsnStr)
+	require.NoError(tb, err)
+	defer pool.Close()
+
+	require.EventuallyWithT(tb, func(t *assert.CollectT) {
+		ctx, cancel := context.WithTimeout(tb.Context(), time.Second)
+		defer cancel()
+		assert.NoError(t, pool.PingContext(ctx))
+	}, 3*time.Second, 100*time.Millisecond, "database %s did not become ready", cfg.Name)
+}
+
+// newTestDBCon opens a test connection, creating a separate database when requested.
 func newTestDBCon(tb testing.TB, cfg *TestDBConfig) *multitenancy.DB {
 	tb.Helper()
 
@@ -571,6 +590,7 @@ func newTestDBCon(tb testing.TB, cfg *TestDBConfig) *multitenancy.DB {
 		cfg.dbCon = NewIsolatedDB(tb, cfg.dbCon)
 	}
 
+	waitForTestDB(tb, cfg.dbCon)
 	// Create new context so cleanup functions execute
 	ctx := context.Background()
 
@@ -613,6 +633,7 @@ func limitConnPool(tb testing.TB, con *multitenancy.DB) {
 func NewIsolatedDB(tb testing.TB, cfg config.Database) config.Database {
 	tb.Helper()
 
+	waitForTestDB(tb, cfg)
 	con, err := db.StartDBConnection(
 		tb.Context(),
 		cfg,

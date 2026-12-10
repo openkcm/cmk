@@ -48,6 +48,8 @@ func startAPISystems(t *testing.T, cfg testutils.TestAPIServerConfig) (*multiten
 }
 
 func TestGetSystems_WithInvalidKeyConfigurationID(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -111,6 +113,8 @@ func TestGetSystems_WithInvalidKeyConfigurationID(t *testing.T) {
 }
 
 func TestGetSystems_AdditionalProperties(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{
 		Config: config.Config{
 			ContextModels: config.ContextModels{
@@ -186,6 +190,8 @@ func TestGetSystems_AdditionalProperties(t *testing.T) {
 }
 
 func TestGetSystems_WithKeyConfigurationID(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -317,6 +323,8 @@ func TestGetSystems_WithKeyConfigurationID(t *testing.T) {
 
 // TestAPIController_GetAllSystems tests the GetAllSystems function of SystemController
 func TestAPIController_GetAllSystems(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -441,6 +449,8 @@ func TestAPIController_GetAllSystems(t *testing.T) {
 }
 
 func TestGetSystems_Search(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{
 		Config: config.Config{
 			ContextModels: config.ContextModels{
@@ -559,6 +569,8 @@ func TestGetSystems_Search(t *testing.T) {
 }
 
 func TestGetSystems_OrderBy(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{
 		Config: config.Config{
 			ContextModels: config.ContextModels{
@@ -667,6 +679,8 @@ func TestGetSystems_OrderBy(t *testing.T) {
 }
 
 func TestAPIController_GetAllSystemsPagination(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -812,6 +826,8 @@ func TestAPIController_GetAllSystemsPagination(t *testing.T) {
 
 // TestAPIController_GetSystemByID tests the GetSystemByID function of SystemController
 func TestAPIController_GetSystemByID(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{
 		Registry: testutils.NewTestPlugins(testplugins.WithIdentityManagement(idmPlugin)),
@@ -981,6 +997,8 @@ func TestAPIController_GetSystemByID(t *testing.T) {
 }
 
 func TestAPIController_GetSystemByIDWithDBError(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -1041,6 +1059,8 @@ func TestAPIController_GetSystemByIDWithDBError(t *testing.T) {
 }
 
 func TestSendRecoveryActions(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -1114,6 +1134,8 @@ func TestSendRecoveryActions(t *testing.T) {
 
 // TestUpdateSystemByExternalID tests the UpdateSystemByExternalID function of SystemController
 func TestLinkSystemAction(t *testing.T) {
+	t.Parallel()
+
 	systemService := systems.NewFakeService(testutils.SetupLoggerWithBuffer())
 
 	_, grpcCon := testutils.NewGRPCSuite(
@@ -1293,6 +1315,8 @@ func TestLinkSystemAction(t *testing.T) {
 }
 
 func TestUnlinkSystemAction(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystems(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

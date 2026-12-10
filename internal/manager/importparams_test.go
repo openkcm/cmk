@@ -15,6 +15,8 @@ import (
 )
 
 func TestBuildImportParamsFromAPI(t *testing.T) {
+	t.Parallel()
+
 	validTime := time.Now().Add(24 * time.Hour)
 	validTimeStr := validTime.Format(time.RFC3339)
 	publicKey := "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0B..."

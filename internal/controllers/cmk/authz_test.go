@@ -298,6 +298,8 @@ func authzEndpoints() []testutils.AuthzTestEndpoint {
 // restricted endpoint is added to the server but not to the test fixture,
 // preventing gaps in authz test coverage.
 func TestAuthzEndpointCoverage(t *testing.T) {
+	t.Parallel()
+
 	_, sv, tenant := startAPIAuthz(t)
 	endpoints := authzEndpoints()
 
@@ -349,6 +351,8 @@ func TestAuthzEndpointCoverage(t *testing.T) {
 // when accessed by a role that does not have the required permission.
 // The blocked roles are automatically derived from the authz policy data.
 func TestAuthzBlocked(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant := startAPIAuthz(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -428,6 +432,8 @@ func runAuthzBlockedTests(
 // NOT return 403 Forbidden when accessed by an allowed role. This complements
 // TestAuthzBlocked by confirming that authorization permits expected roles.
 func TestAuthzAllowed(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant := startAPIAuthz(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

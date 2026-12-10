@@ -103,6 +103,8 @@ func createTestWorkflow(
 }
 
 func TestWorkflowManager_CheckWorkflow(t *testing.T) {
+	t.Parallel()
+
 	// Setup identity management plugin with auditor group and a test key admin group
 	const testKeyAdminGroup = "test-key-admins"
 	const testKeyAdminGroupSCIM = "scim-key-admins-id"
@@ -530,6 +532,8 @@ func TestWorkflowManager_CheckWorkflow(t *testing.T) {
 }
 
 func TestWorkflowManager_CreateWorkflow(t *testing.T) {
+	t.Parallel()
+
 	// Setup identity management plugin with auditor group and a test key admin group
 	const testKeyAdminGroup = "test-key-admins"
 	const testKeyAdminGroupSCIM = "scim-key-admins-id"
@@ -698,6 +702,8 @@ func TestWorkflowManager_CreateWorkflow(t *testing.T) {
 }
 
 func TestWorkflowManager_TransitionWorkflow(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	m, repo, tenant := SetupWorkflowManager(t, &config.Config{}, testplugins.WithIdentityManagement(idmPlugin))
 
@@ -798,6 +804,8 @@ func TestWorkflowManager_TransitionWorkflow(t *testing.T) {
 }
 
 func TestWorkflowManager_GetWorkflowByID(t *testing.T) {
+	t.Parallel()
+
 	group := testutils.NewGroup(func(g *model.Group) {})
 	userID := uuid.NewString()
 	idmPlugin := testplugins.NewTestIdentityManagement(testplugins.WithGroups(map[string]string{
@@ -895,6 +903,8 @@ func newGetWorkflowsFilter(
 }
 
 func TestWorkflowFilter_GetFieldValues(t *testing.T) {
+	t.Parallel()
+
 	u := uuid.New()
 	filter := manager.WorkflowFilter{
 		ArtifactID: u,
@@ -912,6 +922,8 @@ func TestWorkflowFilter_GetFieldValues(t *testing.T) {
 }
 
 func TestWorkflowFilter_GetFieldValues_Strings(t *testing.T) {
+	t.Parallel()
+
 	filter := manager.WorkflowFilter{
 		State:        "INITIAL",
 		ArtifactType: model.WorkflowArtifactTypeKey,
@@ -938,6 +950,8 @@ func TestWorkflowFilter_GetFieldValues_Strings(t *testing.T) {
 }
 
 func TestWorkfowManager_GetWorkflows(t *testing.T) {
+	t.Parallel()
+
 	group := testutils.NewGroup(func(g *model.Group) {})
 	userID := uuid.NewString()
 	allWorkflowUserID := uuid.NewString()
@@ -1211,6 +1225,8 @@ func TestWorkfowManager_GetWorkflows(t *testing.T) {
 }
 
 func TestWorkflowManager_GetApproversGroupsFromLegacyField(t *testing.T) {
+	t.Parallel()
+
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{})
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -1243,6 +1259,8 @@ func TestWorkflowManager_GetApproversGroupsFromLegacyField(t *testing.T) {
 }
 
 func TestWorkflowManager_ListApprovers(t *testing.T) {
+	t.Parallel()
+
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{})
 	wf, err := createTestWorkflow(
 		testutils.CreateCtxWithTenant(tenant),
@@ -1317,6 +1335,8 @@ func TestWorkflowManager_ListApprovers(t *testing.T) {
 }
 
 func TestWorkflowManager_AutoAddApprover(t *testing.T) {
+	t.Parallel()
+
 	m, r, tenant := SetupWorkflowManager(
 		t, &config.Config{},
 	)
@@ -1533,6 +1553,8 @@ func TestWorkflowManager_AutoAddApprover(t *testing.T) {
 }
 
 func TestWorkflowManager_CreateWorkflowTransitionNotificationTask(t *testing.T) {
+	t.Parallel()
+
 	cfg := &config.Config{}
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	initatorID := uuid.NewString()
@@ -1687,6 +1709,8 @@ func TestWorkflowManager_CreateWorkflowTransitionNotificationTask(t *testing.T) 
 }
 
 func TestWorkflowManager_WorkflowCanExpire(t *testing.T) {
+	t.Parallel()
+
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{})
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = cmkcontext.InjectBusinessUserData(ctx, &auth.ClientData{Identifier: "User-ID"}, nil)
@@ -1723,6 +1747,8 @@ func TestWorkflowManager_WorkflowCanExpire(t *testing.T) {
 }
 
 func TestWorkflowManager_ExpireWorkflow(t *testing.T) {
+	t.Parallel()
+
 	m, r, tenant := SetupWorkflowManager(t, &config.Config{})
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{uuid.NewString()})
@@ -1781,6 +1807,8 @@ func TestWorkflowManager_ExpireWorkflow(t *testing.T) {
 }
 
 func TestWorkflowManager_CleanupTerminalWorkflows(t *testing.T) {
+	t.Parallel()
+
 	userID := uuid.NewString()
 	group := testutils.NewGroup(func(g *model.Group) {})
 
@@ -2209,6 +2237,8 @@ func setAuthContext(ctx context.Context, userID, _ string) context.Context {
 
 //nolint:cyclop
 func TestWorkflowApproverEligibility(t *testing.T) {
+	t.Parallel()
+
 	t.Run("all eligible approvers removed before voting - workflow expires", func(t *testing.T) {
 		idmPlugin := newEligibilityTestPlugin()
 		wm, r, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
@@ -2529,6 +2559,8 @@ func TestWorkflowApproverEligibility(t *testing.T) {
 }
 
 func TestWorkflowApproverEligibilityGetWorkflowByID(t *testing.T) {
+	t.Parallel()
+
 	t.Run("returns correct insufficientApprovers flag", func(t *testing.T) {
 		idmPlugin := newEligibilityTestPlugin()
 		wm, _, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
@@ -2601,6 +2633,8 @@ func TestWorkflowApproverEligibilityGetWorkflowByID(t *testing.T) {
 }
 
 func TestWorkflowApproverEligibilityErrorHandling(t *testing.T) {
+	t.Parallel()
+
 	t.Run("SCIM failure during eligibility check prevents voting", func(t *testing.T) {
 		idmPlugin := newEligibilityTestPlugin()
 		wm, _, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
@@ -2630,6 +2664,8 @@ func TestWorkflowApproverEligibilityErrorHandling(t *testing.T) {
 }
 
 func TestWorkflowAutoRejectWhenApprovalImpossible(t *testing.T) {
+	t.Parallel()
+
 	t.Run("auto-rejects after vote when insufficient eligible approvers", func(t *testing.T) {
 		idmPlugin := newEligibilityTestPlugin()
 		wm, _, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
@@ -2716,6 +2752,8 @@ func TestWorkflowAutoRejectWhenApprovalImpossible(t *testing.T) {
 }
 
 func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
+	t.Parallel()
+
 	const (
 		testUser1 = "user1-id"
 		testUser2 = "user2-id"
@@ -2847,6 +2885,8 @@ func TestWorkflowManager_ValidateApproverCount(t *testing.T) {
 
 //nolint:cyclop
 func TestWorkflowManager_UserRemovedFromGroup(t *testing.T) {
+	t.Parallel()
+
 	groupIAM := "KMS_001"
 	groupIAM2 := "KMS_002"
 	groupSCIMID := "SCIM-GROUP-001"
@@ -3125,6 +3165,8 @@ func TestWorkflowManager_UserRemovedFromGroup(t *testing.T) {
 }
 
 func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
+	t.Parallel()
+
 	const (
 		approverSCIMID  = "scim-approver-group-id"
 		approverGroupID = "kms-key-admins-001"
@@ -3215,6 +3257,8 @@ func TestWorkflowManager_InitiatorTaskRowCreated(t *testing.T) {
 }
 
 func TestWorkflowManager_ListWorkflowTaskViews(t *testing.T) {
+	t.Parallel()
+
 	const (
 		approverSCIMID  = "scim-task-view-group"
 		approverGroupID = "kms-task-view-admins"

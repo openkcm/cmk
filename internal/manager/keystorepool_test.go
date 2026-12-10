@@ -21,6 +21,8 @@ import (
 var itemID = uuid.New()
 
 func TestPool_Add(t *testing.T) {
+	t.Parallel()
+
 	t.Run("should save Configuration in repo", func(t *testing.T) {
 		db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{
 			CreateDatabase: true,
@@ -40,6 +42,8 @@ func TestPool_Add(t *testing.T) {
 }
 
 func TestPool_Pop(t *testing.T) {
+	t.Parallel()
+
 	t.Run("should get first available Configuration from repo", func(t *testing.T) {
 		db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{
 			CreateDatabase: true,

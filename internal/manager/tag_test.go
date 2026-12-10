@@ -31,6 +31,8 @@ func SetupTagManager(t *testing.T) (*manager.TagManager,
 
 // TestGetTagByKeyConfigurationReturnsTags tests when tags are present
 func TestGetKeyConfigurationTags(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupTagManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -61,6 +63,8 @@ func TestGetKeyConfigurationTags(t *testing.T) {
 }
 
 func TestCreateTags(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupTagManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

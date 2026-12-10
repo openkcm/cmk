@@ -34,6 +34,8 @@ func startAPIKeyConfigTags(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, str
 
 // TestGetTagsForKeyConfiguration tests retrieving tags for a key configuration
 func TestGetTagsForKeyConfiguration(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyConfigTags(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -128,6 +130,8 @@ func TestGetTagsForKeyConfiguration(t *testing.T) {
 
 // TestAddTagsToKeyConfiguration tests adding tags to a key configuration
 func TestAddTagsToKeyConfiguration(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyConfigTags(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)

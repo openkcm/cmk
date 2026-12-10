@@ -351,6 +351,8 @@ func createTestBYOKKey(t *testing.T, r repo.Repo, ctx context.Context, keyConfig
 }
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 
@@ -516,6 +518,8 @@ func TestCreate(t *testing.T) {
 }
 
 func TestHYOKRegistrationCertificateSubject(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, _, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 
@@ -607,6 +611,8 @@ func TestHYOKRegistrationCertificateSubject(t *testing.T) {
 }
 
 func TestEditableCryptoData(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, _, _ := SetupKeyTest(t)
 
 	regionEditable := "region1"
@@ -687,6 +693,8 @@ func TestEditableCryptoData(t *testing.T) {
 }
 
 func TestGet(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	plugin := &failingNTimesKeyManagement{inner: keyProviderPlugin}
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
@@ -795,6 +803,8 @@ func TestGet(t *testing.T) {
 }
 
 func TestHYOKSync(t *testing.T) {
+	t.Parallel()
+
 	t.Run("HYOK key state is enabled after creation", func(t *testing.T) {
 		keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 		km, _, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
@@ -1006,6 +1016,8 @@ func enableKey(t *testing.T, km *manager.KeyManager, ctx context.Context, hyokKe
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
 	createTestSystemManagedKey(t, km, r, ctx, keyConfig.ID)
@@ -1060,6 +1072,8 @@ func TestList(t *testing.T) {
 
 //nolint:nestif
 func TestUpdate(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 	seedDefaultKeystore(t, r, ctx)
@@ -1278,6 +1292,8 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 
@@ -1495,6 +1511,8 @@ func TestDelete(t *testing.T) {
 }
 
 func TestGetImportParams(t *testing.T) {
+	t.Parallel()
+
 	cachedPublicKeyFromDB := "mock-public-key-from-database"
 	fetchedPublicKeyFromProvider := "mock-public-key-from-provider"
 
@@ -1600,6 +1618,8 @@ func TestGetImportParams(t *testing.T) {
 }
 
 func TestImportKeyMaterial(t *testing.T) {
+	t.Parallel()
+
 	validMaterial := "dGVzdC1rZXktbWF0ZXJpYWw="
 
 	t.Run("ImportParamsMissing", func(t *testing.T) {
@@ -1745,6 +1765,8 @@ func TestImportKeyMaterial(t *testing.T) {
 }
 
 func TestKeyRotationTime(t *testing.T) {
+	t.Parallel()
+
 	// Setup plugin with custom rotation time
 	keyProviderPlugins := testplugins.NewTestKeyManagement(true, true)
 	keyProvider, err := keyProviderPlugins.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{
@@ -1976,6 +1998,8 @@ func TestKeyRotationTime(t *testing.T) {
 }
 
 func TestIsNewKeyVersion(t *testing.T) {
+	t.Parallel()
+
 	keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 
@@ -2052,6 +2076,8 @@ func TestIsNewKeyVersion(t *testing.T) {
 }
 
 func TestHandleSystemsOnKeyRotation(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
 	// Setup test: Create a primary key with some systems
@@ -2427,6 +2453,8 @@ func TestCreateManagedProviderKeyRetry(t *testing.T) {
 }
 
 func TestCreateBYOKPendingCreation(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
 	t.Run("BYOK key is always created in PENDING_CREATION", func(t *testing.T) {
@@ -2511,6 +2539,8 @@ func TestCreateBYOKPendingCreation(t *testing.T) {
 }
 
 func TestUpdateKeyPendingCreationGuard(t *testing.T) {
+	t.Parallel()
+
 	provider := testplugins.NewTestKeyManagement(true, true)
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, provider))
 
@@ -2751,6 +2781,8 @@ func (m *alreadyExistsKeyManagement) GetKey(
 }
 
 func TestSyncPendingCreationKeyEdgeCases(t *testing.T) {
+	t.Parallel()
+
 	t.Run("skips sync when key no longer exists", func(t *testing.T) {
 		km, _, ctx, _, _ := SetupKeyTest(t)
 
@@ -2774,6 +2806,8 @@ func TestSyncPendingCreationKeyEdgeCases(t *testing.T) {
 }
 
 func TestEnqueuePendingStateSync(t *testing.T) {
+	t.Parallel()
+
 	t.Run("enqueues task successfully when async client is set", func(t *testing.T) {
 		mockClient := &async.MockClient{}
 		provider := testplugins.NewTestKeyManagement(true, true)
@@ -2962,6 +2996,8 @@ func createTestHYOKKeyDirect(t *testing.T, r repo.Repo, ctx context.Context, key
 }
 
 func TestCreateHYOKPendingRegistration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("HYOK key is created in PENDING_REGISTRATION when GetKey returns auth error", func(t *testing.T) {
 		// Use invalid credentials to trigger ErrProviderAuthenticationFailed on GetKey.
 		invalidInfo, err := json.Marshal(map[string]string{"AccountID": "bad", "UserID": "bad"})
@@ -3102,6 +3138,8 @@ func TestCreateHYOKPendingRegistration(t *testing.T) {
 }
 
 func TestCreateHYOKPendingRegistration_KeyLimitEnforced(t *testing.T) {
+	t.Parallel()
+
 	// Build a KeyManager with a key limit of 1 wired through the KeyConfigManager.
 	invalidInfo, err := json.Marshal(map[string]string{"AccountID": "bad", "UserID": "bad"})
 	require.NoError(t, err)
@@ -3200,6 +3238,8 @@ func TestCreateHYOKPendingRegistration_KeyLimitEnforced(t *testing.T) {
 }
 
 func TestUpdateKeyPendingRegistrationGuard(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
 	t.Run("enable/disable rejected when key is in PENDING_REGISTRATION state", func(t *testing.T) {
@@ -3373,6 +3413,8 @@ func TestSyncPendingRegistrationKey(t *testing.T) {
 }
 
 func TestSyncPendingRegistrationKeyEdgeCases(t *testing.T) {
+	t.Parallel()
+
 	t.Run("skips sync when key no longer exists", func(t *testing.T) {
 		km, _, ctx, _, _ := SetupKeyTest(t)
 
@@ -3393,6 +3435,8 @@ func TestSyncPendingRegistrationKeyEdgeCases(t *testing.T) {
 }
 
 func TestExtractErrorDetailMessage(t *testing.T) {
+	t.Parallel()
+
 	t.Run("returns ErrorReason from valid JSON", func(t *testing.T) {
 		code := "SOME_CODE"
 		reason := "CANNOT_ASSUME_ROLE"
@@ -3429,6 +3473,8 @@ func TestExtractErrorDetailMessage(t *testing.T) {
 }
 
 func TestUpdatePendingKeyErrorDetail(t *testing.T) {
+	t.Parallel()
+
 	t.Run("writes error_detail to DB without changing state", func(t *testing.T) {
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
@@ -3453,6 +3499,8 @@ func TestUpdatePendingKeyErrorDetail(t *testing.T) {
 }
 
 func TestSyncHYOKKeysExcludesPendingRegistration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("PENDING_REGISTRATION keys are excluded from HYOK key-state-check loop", func(t *testing.T) {
 		plugin := newHYOKPlugin()
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, plugin))
@@ -3482,6 +3530,8 @@ func TestSyncHYOKKeysExcludesPendingRegistration(t *testing.T) {
 }
 
 func TestGetKeysPrimaryFirstAcrossPages(t *testing.T) {
+	t.Parallel()
+
 	km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 
 	base := time.Now().UTC()
@@ -3557,6 +3607,8 @@ func (c *countingAuditLogger) Close(_ context.Context) error {
 }
 
 func TestHYOKStateChangeEmitsNoAuditLog(t *testing.T) {
+	t.Parallel()
+
 	const nativeID = "mock-key/11111111"
 
 	t.Run("observed disable and rotation update state without emitting audit logs", func(t *testing.T) {
@@ -3607,6 +3659,8 @@ func TestHYOKStateChangeEmitsNoAuditLog(t *testing.T) {
 }
 
 func TestCmkCreateEmittedOnPendingTransition(t *testing.T) {
+	t.Parallel()
+
 	t.Run("BYOK emits cmkCreate on transition to PENDING_IMPORT, not at request time", func(t *testing.T) {
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t)
 		spy := &countingAuditLogger{}

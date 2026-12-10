@@ -145,6 +145,8 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 }
 
 func TestTenantManager(t *testing.T) {
+	t.Parallel()
+
 	nTenants := 10
 	m, r, _, tenants := SetupTenantManager(t, testutils.WithGenerateTenants(nTenants))
 
@@ -225,6 +227,8 @@ func runOffboardTenant(
 }
 
 func TestOffboardTenant(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenants := SetupTenantManagerWithAuthz(t, constants.InternalTenantProvisioningRole)
 
 	keyConfigID := uuid.New()
@@ -383,6 +387,8 @@ func TestOffboardTenant(t *testing.T) {
 }
 
 func TestGetTenantByID(t *testing.T) {
+	t.Parallel()
+
 	m, _, _, tenants := SetupTenantManager(t, testutils.WithGenerateTenants(1))
 	tenant := tenants[0]
 
@@ -422,6 +428,8 @@ func TestGetTenantByID(t *testing.T) {
 }
 
 func TestUnmapSystemErrorCanContinue(t *testing.T) {
+	t.Parallel()
+
 	m := &manager.TenantManager{}
 	ctx := t.Context()
 

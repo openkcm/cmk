@@ -71,6 +71,8 @@ func signedHeadersFromClientMap(
 }
 
 func TestKeyConfigurationGetConfiguration(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 
@@ -186,6 +188,8 @@ func TestKeyConfigurationGetConfiguration(t *testing.T) {
 }
 
 func TestKeyConfigurationGetConfigurationsWithGroups(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 
@@ -228,6 +232,8 @@ func TestKeyConfigurationGetConfigurationsWithGroups(t *testing.T) {
 }
 
 func TestKeyconfigurationControllerGetKeyconfigurationsPagination(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 
@@ -337,6 +343,8 @@ func TestKeyconfigurationControllerGetKeyconfigurationsPagination(t *testing.T) 
 }
 
 func TestKeyConfigurationController_PostKeyConfigurations(t *testing.T) {
+	t.Parallel()
+
 	expectedIdentifier := uuid.NewString()
 	expectedEmail := "bob@"
 	idmPlugin := testplugins.NewTestIdentityManagement(
@@ -497,6 +505,8 @@ func TestKeyConfigurationController_PostKeyConfigurations(t *testing.T) {
 }
 
 func TestKeyConfigurationController_UpdateByID(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 	newAdminGroupID := uuid.New()
@@ -710,6 +720,8 @@ func TestKeyConfigurationController_UpdateByID(t *testing.T) {
 }
 
 func TestKeyConfigurationController_DeleteByID(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 
@@ -804,6 +816,8 @@ func TestKeyConfigurationController_DeleteByID(t *testing.T) {
 }
 
 func TestKeyConfigurationController_GetByID(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	sv, tenant, ctx, r, keyStorage := startAPIKeyConfig(t, idmPlugin)
 
@@ -892,6 +906,8 @@ func TestKeyConfigurationController_GetByID(t *testing.T) {
 }
 
 func TestAPIController_GetCertificates(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name                    string
 		expectedStatus          int

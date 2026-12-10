@@ -15,6 +15,8 @@ import (
 const providerTest = "TEST"
 
 func TestNewManager(t *testing.T) {
+	t.Parallel()
+
 	db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{})
 	dbRepo := sql.NewRepository(db)
 
