@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/openkcm/cmk/internal/auditor"
+	"github.com/openkcm/cmk/internal/config"
 	"github.com/openkcm/cmk/internal/errs"
 	"github.com/openkcm/cmk/internal/model"
 	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
@@ -27,7 +28,8 @@ type KeyVersion interface {
 type KeyVersionManager struct {
 	ProviderConfigManager
 
-	cmkAuditor *auditor.Auditor
+	cmkAuditor      *auditor.Auditor
+	landscapeConfig *config.Landscape
 }
 
 func NewKeyVersionManager(
@@ -36,6 +38,7 @@ func NewKeyVersionManager(
 	tenantConfigs *TenantConfigManager,
 	certManager *CertificateManager,
 	cmkAuditor *auditor.Auditor,
+	landscapeConfig *config.Landscape,
 ) *KeyVersionManager {
 	return &KeyVersionManager{
 		ProviderConfigManager: *NewProviderConfigManager(
@@ -46,7 +49,8 @@ func NewKeyVersionManager(
 			nil,
 			repo,
 		),
-		cmkAuditor: cmkAuditor,
+		cmkAuditor:      cmkAuditor,
+		landscapeConfig: landscapeConfig,
 	}
 }
 
@@ -195,5 +199,38 @@ func (kvm *KeyVersionManager) UpdateVersions(
 			}
 		}
 	}
+	return nil
+}
+
+// EnforceVersionLimit deletes a key's tracked versions beyond its provider's configured
+// limit, keeping the most recent ones. It is a no-op when no landscape config is set or the
+// provider's limit is unlimited. The primary version (key.NativeID) is always kept.
+func (kvm *KeyVersionManager) EnforceVersionLimit(ctx context.Context, key *model.Key) error {
+	if kvm.landscapeConfig == nil {
+		return nil
+	}
+
+	limit := kvm.landscapeConfig.GetMaxVersionsForProvider(key.Provider)
+	if limit == config.UnlimitedKeyVersions {
+		return nil
+	}
+
+	versions, _, err := kvm.GetKeyVersions(ctx, key.ID, repo.Pagination{Skip: 0, Top: repo.DefaultLimit})
+	if err != nil {
+		return err
+	}
+
+	toDelete := len(versions) - limit
+	for i := len(versions) - 1; i >= 0 && toDelete > 0; i-- {
+		// never evict the primary — it may sort into the excess window after a re-promotion
+		if key.NativeID != nil && versions[i].NativeID == *key.NativeID {
+			continue
+		}
+		if _, err := kvm.repo.Delete(ctx, &model.KeyVersion{ID: versions[i].ID}, *repo.NewQuery()); err != nil {
+			return err
+		}
+		toDelete--
+	}
+
 	return nil
 }

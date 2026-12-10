@@ -89,7 +89,7 @@ func New(
 
 	return &Manager{
 		Keys:          keyManager,
-		KeyVersions:   NewKeyVersionManager(r, svcRegistry, tenantConfigManager, certManager, cmkAuditor),
+		KeyVersions:   NewKeyVersionManager(r, svcRegistry, tenantConfigManager, certManager, cmkAuditor, &config.Landscape),
 		TenantConfigs: tenantConfigManager,
 		System:        systemManager,
 		SystemGroup:   systemGroup,

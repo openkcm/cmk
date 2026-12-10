@@ -31,6 +31,8 @@ var (
 	ErrTenantLimitsKeyConfigBelowMinimum = errors.New("tenant limits key configs must be at least 1")
 
 	ErrKeystoreInvalidDefaultRegion = errors.New("keystore default region must match a supported region technicalName")
+
+	ErrInvalidMaxKeyVersions = errors.New("key version limit must be -1 (unlimited) or at least 1")
 )
 
 // Config holds all application configuration parameters
@@ -102,6 +104,11 @@ func (c *Config) Validate() error {
 		if err != nil {
 			return errs.Wrap(ErrConfigurationValuesError, err)
 		}
+	}
+
+	err = c.Landscape.Validate()
+	if err != nil {
+		return errs.Wrap(ErrConfigurationValuesError, err)
 	}
 
 	return nil
@@ -511,9 +518,45 @@ func (ks *KeystorePool) Validate() error {
 }
 
 type Landscape struct {
-	Name      string `yaml:"name"`
-	UIBaseUrl string `yaml:"uiBaseUrl"`
-	Region    string `yaml:"region"`
+	Name                   string         `yaml:"name"`
+	UIBaseUrl              string         `yaml:"uiBaseUrl"`
+	Region                 string         `yaml:"region"`
+	DefaultMaxKeyVersions  *int           `yaml:"defaultMaxKeyVersions"`
+	ProviderMaxKeyVersions map[string]int `yaml:"providerMaxKeyVersions"`
+}
+
+const (
+	DefaultMaxKeyVersions = 5
+	UnlimitedKeyVersions  = -1
+)
+
+// GetMaxVersionsForProvider returns the retained-version limit for the given provider.
+// Resolution order: provider-specific entry → landscape default → built-in default (5).
+func (l *Landscape) GetMaxVersionsForProvider(provider string) int {
+	if limit, ok := l.ProviderMaxKeyVersions[provider]; ok {
+		return limit
+	}
+
+	if l.DefaultMaxKeyVersions != nil {
+		return *l.DefaultMaxKeyVersions
+	}
+
+	return DefaultMaxKeyVersions
+}
+
+// Validate rejects any limit value that is neither UnlimitedKeyVersions nor a positive integer.
+func (l *Landscape) Validate() error {
+	for _, limit := range l.ProviderMaxKeyVersions {
+		if limit != UnlimitedKeyVersions && limit < 1 {
+			return ErrInvalidMaxKeyVersions
+		}
+	}
+
+	if l.DefaultMaxKeyVersions != nil && *l.DefaultMaxKeyVersions != UnlimitedKeyVersions && *l.DefaultMaxKeyVersions < 1 {
+		return ErrInvalidMaxKeyVersions
+	}
+
+	return nil
 }
 
 // Notification holds configurable branding and text for email notifications.
