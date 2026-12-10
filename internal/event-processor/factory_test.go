@@ -38,6 +38,8 @@ func setupFactory(t *testing.T) (*eventprocessor.EventFactory, repo.Repo, string
 }
 
 func TestKeyEventCreation(t *testing.T) {
+	t.Parallel()
+
 	eventProcessor, _, tenant := setupFactory(t)
 
 	tests := []struct {
@@ -130,6 +132,8 @@ func TestKeyEventCreation(t *testing.T) {
 }
 
 func TestSystemEventCreation(t *testing.T) {
+	t.Parallel()
+
 	eventProcessor, r, tenant := setupFactory(t)
 
 	tests := []struct {
@@ -283,6 +287,8 @@ func TestSystemEventCreation(t *testing.T) {
 }
 
 func TestSystemKeyRotateEventCreation(t *testing.T) {
+	t.Parallel()
+
 	eventProcessor, r, tenant := setupFactory(t)
 
 	tests := []struct {
@@ -371,6 +377,8 @@ func TestSystemKeyRotateEventCreation(t *testing.T) {
 }
 
 func TestJobConfirmation(t *testing.T) {
+	t.Parallel()
+
 	eventProcessor, r, tenant := setupFactory(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 

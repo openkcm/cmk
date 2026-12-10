@@ -1782,6 +1782,8 @@ func TestSystemKeyRotateJobHandler(t *testing.T) {
 }
 
 func TestWithOptions(t *testing.T) {
+	t.Parallel()
+
 	t.Run("WithMaxReconcileCount", func(t *testing.T) {
 		var m orbital.Manager
 		opt := eventprocessor.WithMaxPendingReconciles(42)
@@ -1839,6 +1841,8 @@ func terminateNewJob(t *testing.T,
 }
 
 func TestResolveSystemTasks_BYOK(t *testing.T) {
+	t.Parallel()
+
 	region := "byok-region"
 	certCfg := config.CryptoCert{
 		Name:    region,
@@ -2030,6 +2034,8 @@ func TestResolveSystemTasks_BYOK(t *testing.T) {
 // DEFAULT_KEYSTORE CryptoAccessData), the syncer calls GrantTrust on the
 // keystore-management plugin and the resulting access data reaches the task payload.
 func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
+	t.Parallel()
+
 	region := "byok-grant-region"
 
 	certCfg := config.CryptoCert{
@@ -2167,6 +2173,8 @@ func TestResolveSystemTasks_BYOKGrantTrust(t *testing.T) {
 //   - CryptoAccessData empty → ResolveTasks returns error containing "no crypto access data"
 //   - CryptoAccessData present → certificateSubject key is injected into each region's map
 func TestGetCryptoAccessDataFromConfig(t *testing.T) {
+	t.Parallel()
+
 	const region = "cfg-test-region"
 
 	// setupBYOKReconciler creates a CryptoReconciler with an isolated DB and a BYOK

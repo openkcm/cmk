@@ -38,6 +38,8 @@ func SetupGroupManager(t *testing.T) (*manager.GroupManager, *multitenancy.DB, s
 }
 
 func TestGetGroups(t *testing.T) {
+	t.Parallel()
+
 	manager, _, tenant := SetupGroupManager(t)
 
 	t.Run("Should get groups", func(t *testing.T) {
@@ -60,6 +62,8 @@ func TestGetGroups(t *testing.T) {
 }
 
 func TestCreateGroup(t *testing.T) {
+	t.Parallel()
+
 	groupManager, db, tenant := SetupGroupManager(t)
 	t.Run("Should create group", func(t *testing.T) {
 		expected := testutils.NewGroup(
@@ -139,6 +143,8 @@ func TestCreateGroup(t *testing.T) {
 }
 
 func TestDeleteGroupByID(t *testing.T) {
+	t.Parallel()
+
 	groupManager, db, tenant := SetupGroupManager(t)
 	t.Run(
 		"Should delete group", func(t *testing.T) {
@@ -248,6 +254,8 @@ func TestDeleteGroupByID(t *testing.T) {
 }
 
 func TestGetGroupByID(t *testing.T) {
+	t.Parallel()
+
 	groupManager, _, tenant := SetupGroupManager(t)
 	t.Run(
 		"Should get group", func(t *testing.T) {
@@ -281,6 +289,8 @@ func TestGetGroupByID(t *testing.T) {
 }
 
 func TestUpdateGroup(t *testing.T) {
+	t.Parallel()
+
 	groupManager, db, tenant := SetupGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group-admin"})
@@ -462,6 +472,8 @@ func TestUpdateGroup(t *testing.T) {
 }
 
 func TestCheckGroupIAMExistence(t *testing.T) {
+	t.Parallel()
+
 	m, _, tenant := SetupGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"KMS_001", "KMS_002", "KMS_003"})

@@ -246,6 +246,8 @@ func forceConfig(t *testing.T, tenant string, sv cmkapi.ServeMux,
 }
 
 func TestWorkflowControllerCheckWorkflow(t *testing.T) {
+	t.Parallel()
+
 	t.Run("should 200 with valid and canCreate as true", func(t *testing.T) {
 		idmPlugin := testplugins.NewTestIdentityManagement()
 		db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
@@ -409,6 +411,8 @@ func TestWorkflowControllerCheckWorkflow(t *testing.T) {
 }
 
 func TestWorkflowControllerCreateWorkflow(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name           string
 		extraResource  []repo.Resource
@@ -551,6 +555,8 @@ func TestWorkflowControllerCreateWorkflow(t *testing.T) {
 }
 
 func TestWorkflowControllerCreateWorkflow_InsufficientApprovers(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -601,6 +607,8 @@ func TestWorkflowControllerCreateWorkflow_InsufficientApprovers(t *testing.T) {
 }
 
 func TestWorkflowControllerCheckCreateWorkflowAuthz(t *testing.T) {
+	t.Parallel()
+
 	requests := []string{
 		`{
 			"actionType":"UNLINK",
@@ -843,6 +851,8 @@ func TestWorkflowControllerCheckCreateWorkflowAuthz(t *testing.T) {
 }
 
 func TestWorkflowControllerGetByID(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement(
 		testplugins.WithGroups(map[string]string{}),
 		testplugins.WithGroupMembership(map[string][]string{}),
@@ -938,6 +948,8 @@ func TestWorkflowControllerGetByID(t *testing.T) {
 }
 
 func TestWorkflowControllerListWorkflows(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -1072,6 +1084,8 @@ func TestWorkflowControllerListWorkflows(t *testing.T) {
 }
 
 func TestWorkflowControllerListWorkflows_OrderedByCreatedAtDesc(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -1126,6 +1140,8 @@ func TestWorkflowControllerListWorkflows_OrderedByCreatedAtDesc(t *testing.T) {
 }
 
 func TestWorkflowControllerGetWorkflowsAuthz(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -1244,6 +1260,8 @@ func TestWorkflowControllerGetWorkflowsAuthz(t *testing.T) {
 }
 
 func TestWorkflowControllerListWorkflowsWithPagination(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -1358,6 +1376,8 @@ func TestWorkflowControllerListWorkflowsWithPagination(t *testing.T) {
 }
 
 func TestWorkflowControllerTransitionWorkflow(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -1601,6 +1621,8 @@ func TestWorkflowControllerTransitionWorkflow(t *testing.T) {
 }
 
 func TestWorkflowControllerListWorkflows_WithFilters(t *testing.T) {
+	t.Parallel()
+
 	idmPlugin := testplugins.NewTestIdentityManagement()
 	db, sv, tenant, keyStorage := startAPIWorkflows(t, idmPlugin)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)

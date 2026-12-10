@@ -37,6 +37,8 @@ func startAPIKeyVersion(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, string
 }
 
 func TestKeyVersionController_GetKeyVersions(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyVersion(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -169,6 +171,8 @@ func TestKeyVersionController_GetKeyVersions(t *testing.T) {
 }
 
 func TestKeyVersionController_GetKeyVersionsPagination(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyVersion(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -315,6 +319,8 @@ func TestKeyVersionController_GetKeyVersionsPagination(t *testing.T) {
 }
 
 func TestKeyVersionController_GetKeyVersions_IsPrimaryWithPagination(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyVersion(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -434,6 +440,8 @@ func TestKeyVersionController_GetKeyVersions_IsPrimaryWithPagination(t *testing.
 }
 
 func TestKeyVersionRefreshAndDisable(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, provider := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -534,6 +542,8 @@ func TestKeyVersionRefreshAndDisable(t *testing.T) {
 }
 
 func TestKeyVersionController_GetKeyVersions_EmptyList(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIKeyVersion(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
