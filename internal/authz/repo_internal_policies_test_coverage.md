@@ -85,13 +85,15 @@ A HYOK key and a tenant-default certificate are seeded. `SyncHYOKKeys` calls `Pr
 |---|---|---|---|
 | Count | Keystore | `ProviderConfigManager.FillKeystorePool` | ✓ |
 | Create | Keystore | `ProviderConfigManager.FillKeystorePool` | – |
+| List | Keystore | `ProviderConfigManager.FinalizeKeystorePool` → `Pool.ListPending` | ✓ |
+| Update | Keystore | `ProviderConfigManager.FinalizeKeystorePool` → `Pool.MarkReady` / `MarkFailed` | – |
 
 **Test:** `internal/authz/policy_tests/keystore_pool_test.go`
 `TestKeystorePool_AuthzPolicy/InternalTaskKeystorePoolRole_allows_Count_on_Keystore`
 
-`KeystorePool.Size` is set to `0`. `FillKeystorePool` calls `Pool.Count` on
-Keystore then immediately returns — no Create is attempted. This keeps the test free
-of keystore plugin dependencies while confirming Count is permitted.
+`KeystorePool.Size` is set to `0` and no pending keystores exist, so `ProcessTask` lists
+pending keystores (none) then counts — exercising List and Count. No Create or Update is
+attempted, keeping the test free of keystore plugin dependencies.
 
 ---
 

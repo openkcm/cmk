@@ -166,10 +166,81 @@ func TestPool_Pop(t *testing.T) {
 	})
 }
 
+func TestPool_ListPending(t *testing.T) {
+	db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{CreateDatabase: true})
+	testPool := manager.NewPool(sql.NewRepository(db))
+
+	pending := testutils.NewKeystore(func(kc *model.Keystore) {
+		kc.Status = model.KeystoreStatusPending
+		kc.AccountID = "acc-pending"
+		kc.Config = nil
+	})
+	_, err := testPool.Add(t.Context(), pending)
+	assert.NoError(t, err)
+
+	ready := testutils.NewKeystore(func(_ *model.Keystore) {})
+	_, err = testPool.Add(t.Context(), ready)
+	assert.NoError(t, err)
+
+	rows, err := testPool.ListPending(t.Context())
+	assert.NoError(t, err)
+	assert.Len(t, rows, 1)
+	assert.Equal(t, pending.ID, rows[0].ID)
+	assert.Equal(t, "acc-pending", rows[0].AccountID)
+}
+
+func TestPool_MarkReady(t *testing.T) {
+	db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{CreateDatabase: true})
+	testPool := manager.NewPool(sql.NewRepository(db))
+
+	pending := testutils.NewKeystore(func(kc *model.Keystore) {
+		kc.Status = model.KeystoreStatusPending
+		kc.Config = nil
+	})
+	_, err := testPool.Add(t.Context(), pending)
+	assert.NoError(t, err)
+
+	// A second pending row proves MarkReady updates only the row matching the id.
+	other := testutils.NewKeystore(func(kc *model.Keystore) {
+		kc.Status = model.KeystoreStatusPending
+		kc.Config = nil
+	})
+	_, err = testPool.Add(t.Context(), other)
+	assert.NoError(t, err)
+
+	err = testPool.MarkReady(t.Context(), pending.ID, json.RawMessage(`{"finalized":true}`))
+	assert.NoError(t, err)
+
+	popped, err := testPool.Pop(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, pending.ID, popped.ID)
+	assert.JSONEq(t, `{"finalized":true}`, string(popped.Config))
+
+	// The other row stays PENDING, so the pool is now drained of READY entries.
+	_, err = testPool.Pop(t.Context())
+	assert.ErrorIs(t, err, manager.ErrPoolIsDrained)
+}
+
+func TestPool_Pop_SkipsPending(t *testing.T) {
+	db, _, _ := testutils.NewTestDB(t, testutils.TestDBConfig{CreateDatabase: true})
+	testPool := manager.NewPool(sql.NewRepository(db))
+
+	pending := testutils.NewKeystore(func(kc *model.Keystore) {
+		kc.Status = model.KeystoreStatusPending
+		kc.Config = nil
+	})
+	_, err := testPool.Add(t.Context(), pending)
+	assert.NoError(t, err)
+
+	_, err = testPool.Pop(t.Context())
+	assert.ErrorIs(t, err, manager.ErrPoolIsDrained)
+}
+
 // Sentinel errors for test mocks.
 var (
 	errSimulatedFirst  = errors.New("simulated first error")
 	errSimulatedDelete = errors.New("simulated delete error")
+	errSimulatedList   = errors.New("simulated list error")
 )
 
 // Mocks for testing error scenarios in the repo layer.
@@ -185,6 +256,21 @@ func (r *firstErrorRepo) First(_ context.Context, _ repo.Resource, _ repo.Query)
 
 func (r *firstErrorRepo) Transaction(ctx context.Context, txFunc repo.TransactionFunc) error {
 	return txFunc(ctx)
+}
+
+type listErrorRepo struct {
+	*repoMock.InMemoryRepository
+}
+
+func (r *listErrorRepo) List(_ context.Context, _ repo.Resource, _ any, _ repo.Query) error {
+	return errSimulatedList
+}
+
+func TestPool_ListPending_RepoError(t *testing.T) {
+	testPool := manager.NewPool(&listErrorRepo{repoMock.NewInMemoryRepository()})
+
+	_, err := testPool.ListPending(t.Context())
+	assert.ErrorIs(t, err, errSimulatedList)
 }
 
 // deleteErrorRepo overrides Delete to return an error after First succeeds.
