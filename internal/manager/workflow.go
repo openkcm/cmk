@@ -2076,7 +2076,7 @@ func (w *WorkflowManager) createAutoAssignApproversAsyncTask(
 
 		task := asynq.NewTask(config.TypeWorkflowAutoAssign, payloadBytes)
 
-		info, err := w.asyncClient.Enqueue(task)
+		info, err := w.asyncClient.EnqueueContext(ctx, task)
 		if err != nil {
 			return errs.Wrap(ErrCreateApproverAssignTask, err)
 		}
@@ -2140,7 +2140,7 @@ func (w *WorkflowManager) createWorkflowTransitionNotificationTask(
 		return nil
 	}
 
-	_, err = w.asyncClient.Enqueue(task)
+	_, err = w.asyncClient.EnqueueContext(ctx, task)
 	if err != nil {
 		log.Error(ctx, "Enqueue workflow transition task failed", err)
 		return err

@@ -193,7 +193,7 @@ func createAMQPClient(ctx context.Context, cfg *config.Config) (orbital.TargetOp
 	target := orbital.TargetOperator{}
 	if cfg.TenantManager.Signing.Enabled {
 		signing := cfg.TenantManager.Signing
-		signer, verifier, err := crypto.NewSinatureHandler(signing.SigningKey, signing.TrustedKeys)
+		signer, verifier, err := crypto.NewSignatureHandler(signing.SigningKey, signing.TrustedKeys)
 		if err != nil {
 			return target, oops.In(logDomain).Wrapf(err, "Failed to create signature handler")
 		}

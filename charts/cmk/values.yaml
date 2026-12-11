@@ -1321,6 +1321,24 @@ config:
     #   - { taskType: sys:refresh, cronspec: "@every 2h", retries: 5 }
     #   - { taskType: tenant:refresh-name, enabled: false }
     tasks: []
+    # asyncSigning: JWT/RSA signing of async task payloads. CMK signs a task's payload (tenant
+    # and acting user) with its private key when it enqueues the task and verifies the signature
+    # against trustedKeys when it runs one, so a task injected straight into the broker with a
+    # forged tenant or user is rejected.
+    asyncSigning:
+      # -- Enable signing and verification. Default false: payloads pass through unsigned until
+      # keys are provisioned on every asynq runtime (API server, task scheduler, task worker).
+      enabled: false
+      # -- RSA private key reference and identity. Required when signing is enabled.
+      # issuer: cmk-async
+      # keyId: signing-2026-01
+      # key: { source: file, file: { path: /etc/message-signing/private.pem, format: binary } }
+      signingKey: {}
+      # -- Public keys pinned by issuer and keyId. Required when signing is enabled.
+      # - issuer: cmk-async
+      #   keyId: signing-2026-01
+      #   key: { source: file, file: { path: /etc/message-signing/public.pem, format: binary } }
+      trustedKeys: []
 
   # ---------------------------------------------------------------------------
   # tenantManager: jobs of this region's tenants from the central Registry over AMQP. Read by:

@@ -3,6 +3,7 @@ package async_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/hibiken/asynq"
 	"github.com/zeebo/assert"
@@ -22,6 +23,18 @@ func TestFanOutCreation(t *testing.T) {
 		assert.NoError(t, err)
 	}
 	assert.Equal(t, count, client.EnqueueCallCount)
+}
+
+func TestFanOutTaskForwardsOptions(t *testing.T) {
+	client := &async.MockClient{}
+	task := asynq.NewTask("test", []byte("test-message"))
+
+	err := async.FanOutTask(t.Context(), client, task,
+		asyncUtils.NewTaskPayload(t.Context(), []byte("a")),
+		asynq.MaxRetry(7), asynq.Timeout(time.Minute),
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(client.LastOpts))
 }
 
 func TestTenantFanOut(t *testing.T) {

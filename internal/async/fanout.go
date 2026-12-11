@@ -28,8 +28,8 @@ func FanOutTask(
 		return err
 	}
 
-	childTask := asynq.NewTask(parentTask.Type()+":child", payloadBytes, opts...)
-	_, err = asyncClient.EnqueueContext(ctx, childTask)
+	childTask := asynq.NewTask(parentTask.Type()+":child", payloadBytes)
+	_, err = asyncClient.EnqueueContext(ctx, childTask, opts...)
 	if err != nil {
 		return errs.Wrap(ErrEnqueueingTask, err)
 	}

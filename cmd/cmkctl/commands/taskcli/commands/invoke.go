@@ -41,7 +41,7 @@ func NewInvokeCmd() *cobra.Command {
 					payload = b
 				}
 				task := asynq.NewTask(taskName, payload)
-				taskInfo, err := client.Enqueue(task)
+				taskInfo, err := client.EnqueueContext(cmd.Context(), task)
 				if err != nil {
 					cmd.PrintErrf("Failed to enqueue task: %v", err)
 					return err
