@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/openkcm/cmk/internal/auditor"
+	"github.com/openkcm/cmk/internal/config"
 	"github.com/openkcm/cmk/internal/errs"
 	"github.com/openkcm/cmk/internal/model"
 	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
@@ -27,7 +28,8 @@ type KeyVersion interface {
 type KeyVersionManager struct {
 	ProviderConfigManager
 
-	cmkAuditor *auditor.Auditor
+	cmkAuditor      *auditor.Auditor
+	landscapeConfig *config.Landscape
 }
 
 func NewKeyVersionManager(
@@ -36,6 +38,7 @@ func NewKeyVersionManager(
 	tenantConfigs *TenantConfigManager,
 	certManager *CertificateManager,
 	cmkAuditor *auditor.Auditor,
+	landscapeConfig *config.Landscape,
 ) *KeyVersionManager {
 	return &KeyVersionManager{
 		ProviderConfigManager: *NewProviderConfigManager(
@@ -46,7 +49,8 @@ func NewKeyVersionManager(
 			nil,
 			repo,
 		),
-		cmkAuditor: cmkAuditor,
+		cmkAuditor:      cmkAuditor,
+		landscapeConfig: landscapeConfig,
 	}
 }
 
@@ -196,4 +200,39 @@ func (kvm *KeyVersionManager) UpdateVersions(
 		}
 	}
 	return nil
+}
+
+// EnforceVersionLimit deletes a key's tracked versions beyond its provider's configured
+// limit, keeping the most recent ones. It is a no-op when no landscape config is set or the
+// provider's limit is unlimited.
+func (kvm *KeyVersionManager) EnforceVersionLimit(ctx context.Context, key *model.Key) error {
+	if kvm.landscapeConfig == nil {
+		return nil
+	}
+
+	limit := kvm.landscapeConfig.GetMaxVersionsForProvider(key.Provider)
+	if limit == config.UnlimitedKeyVersions {
+		return nil
+	}
+
+	for {
+		excess, _, err := kvm.GetKeyVersions(
+			ctx,
+			key.ID,
+			repo.Pagination{Skip: limit, Top: repo.DefaultLimit},
+		)
+		if err != nil {
+			return err
+		}
+
+		for _, v := range excess {
+			if _, err := kvm.repo.Delete(ctx, &model.KeyVersion{ID: v.ID}, *repo.NewQuery()); err != nil {
+				return err
+			}
+		}
+
+		if len(excess) < repo.DefaultLimit {
+			return nil
+		}
+	}
 }

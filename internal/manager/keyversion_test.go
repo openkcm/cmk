@@ -1,6 +1,9 @@
 package manager_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -13,13 +16,31 @@ import (
 	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/manager"
 	"github.com/openkcm/cmk/internal/model"
+	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keymanagement"
 	"github.com/openkcm/cmk/internal/repo"
+	repoMock "github.com/openkcm/cmk/internal/repo/mock"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	"github.com/openkcm/cmk/internal/testutils"
 )
 
-func setupKeyVersionManager(t *testing.T) (*manager.KeyVersionManager, repo.Repo, string, uuid.UUID) {
+type kvmParts struct {
+	tenant              string
+	repo                repo.Repo
+	svcRegistry         serviceapi.Registry
+	tenantConfigManager *manager.TenantConfigManager
+	certManager         *manager.CertificateManager
+	cmkAuditor          *auditor.Auditor
+	keyConfigID         uuid.UUID
+}
+
+func (p kvmParts) manager(landscape *config.Landscape) *manager.KeyVersionManager {
+	return manager.NewKeyVersionManager(
+		p.repo, p.svcRegistry, p.tenantConfigManager, p.certManager, p.cmkAuditor, landscape,
+	)
+}
+
+func setupKeyVersionManagerParts(t *testing.T) kvmParts {
 	t.Helper()
 
 	db, tenants, _ := testutils.NewTestDB(t, testutils.TestDBConfig{})
@@ -38,14 +59,6 @@ func setupKeyVersionManager(t *testing.T) (*manager.KeyVersionManager, repo.Repo
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, nil, nil, nil)
 	cmkAuditor := &auditor.Auditor{}
 
-	kvm := manager.NewKeyVersionManager(
-		r,
-		svcRegistry,
-		tenantConfigManager,
-		certManager,
-		cmkAuditor,
-	)
-
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
 	testutils.CreateTestEntities(
 		ctx,
@@ -62,11 +75,27 @@ func setupKeyVersionManager(t *testing.T) (*manager.KeyVersionManager, repo.Repo
 		}),
 	)
 
-	return kvm, r, tenant, keyConfig.ID
+	return kvmParts{
+		tenant:              tenant,
+		repo:                r,
+		svcRegistry:         svcRegistry,
+		tenantConfigManager: tenantConfigManager,
+		certManager:         certManager,
+		cmkAuditor:          cmkAuditor,
+		keyConfigID:         keyConfig.ID,
+	}
+}
+
+func setupKeyVersionManager(t *testing.T, landscape *config.Landscape) (*manager.KeyVersionManager, repo.Repo, string, uuid.UUID) {
+	t.Helper()
+
+	parts := setupKeyVersionManagerParts(t)
+
+	return parts.manager(landscape), parts.repo, parts.tenant, parts.keyConfigID
 }
 
 func TestKeyVersionManager_List(t *testing.T) {
-	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t)
+	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
 	t.Run("Should list key versions", func(t *testing.T) {
@@ -183,7 +212,7 @@ func TestKeyVersionManager_List(t *testing.T) {
 }
 
 func TestUpdateVersions(t *testing.T) {
-	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t)
+	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
 	t.Run("Should create multiple versions", func(t *testing.T) {
@@ -285,5 +314,160 @@ func TestUpdateVersions(t *testing.T) {
 		assert.Equal(t, "v1", allVersions[0].NativeID)
 		assert.False(t, allVersions[0].RotatedAt.Before(before), "RotatedAt should be >= before")
 		assert.False(t, allVersions[0].RotatedAt.After(after), "RotatedAt should be <= after")
+	})
+}
+
+func seedVersions(t *testing.T, kvm *manager.KeyVersionManager, ctx context.Context, keyID uuid.UUID, n int) {
+	t.Helper()
+
+	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	versions := make([]keymanagement.KeyVersion, n)
+	for i := range n {
+		rotated := base.Add(time.Duration(i) * time.Hour)
+		versions[i] = keymanagement.KeyVersion{ID: fmt.Sprintf("v%d", i), CreationTime: &rotated}
+	}
+
+	require.NoError(t, kvm.UpdateVersions(ctx, keyID, versions))
+}
+
+func nativeIDs(versions []*model.KeyVersion) []string {
+	ids := make([]string, len(versions))
+	for i, v := range versions {
+		ids[i] = v.NativeID
+	}
+	return ids
+}
+
+func TestEnforceVersionLimit(t *testing.T) {
+	const provider = "AWS"
+
+	parts := setupKeyVersionManagerParts(t)
+	ctx := testutils.CreateCtxWithTenant(parts.tenant)
+
+	newKeyWithVersions := func(t *testing.T, kvm *manager.KeyVersionManager, n int) *model.Key {
+		t.Helper()
+		key := testutils.NewKey(func(k *model.Key) {
+			k.KeyConfigurationID = parts.keyConfigID
+			k.Provider = provider
+		})
+		testutils.CreateTestEntities(ctx, t, parts.repo, key)
+		seedVersions(t, kvm, ctx, key.ID, n)
+		return key
+	}
+
+	countVersions := func(t *testing.T, kvm *manager.KeyVersionManager, keyID uuid.UUID) ([]*model.KeyVersion, int) {
+		t.Helper()
+		versions, count, err := kvm.GetKeyVersions(ctx, keyID, repo.Pagination{
+			Skip: 0, Top: repo.DefaultLimit, Count: true,
+		})
+		require.NoError(t, err)
+		return versions, count
+	}
+
+	t.Run("evicts oldest beyond the limit and keeps the most recent", func(t *testing.T) {
+		kvm := parts.manager(&config.Landscape{MaxKeyVersions: map[string]int{provider: 3}})
+		key := newKeyWithVersions(t, kvm, 5)
+
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+
+		versions, count := countVersions(t, kvm, key.ID)
+		assert.Equal(t, 3, count)
+		assert.Equal(t, []string{"v4", "v3", "v2"}, nativeIDs(versions))
+	})
+
+	t.Run("unlimited retains all versions", func(t *testing.T) {
+		kvm := parts.manager(&config.Landscape{MaxKeyVersions: map[string]int{provider: config.UnlimitedKeyVersions}})
+		key := newKeyWithVersions(t, kvm, 7)
+
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+
+		_, count := countVersions(t, kvm, key.ID)
+		assert.Equal(t, 7, count)
+	})
+
+	t.Run("unconfigured provider uses the default limit", func(t *testing.T) {
+		kvm := parts.manager(&config.Landscape{MaxKeyVersions: map[string]int{"GCP": 2}})
+		key := newKeyWithVersions(t, kvm, config.DefaultMaxKeyVersions+2)
+
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+
+		_, count := countVersions(t, kvm, key.ID)
+		assert.Equal(t, config.DefaultMaxKeyVersions, count)
+	})
+
+	t.Run("nil landscape config skips eviction", func(t *testing.T) {
+		kvm := parts.manager(nil)
+		key := newKeyWithVersions(t, kvm, 8)
+
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+
+		_, count := countVersions(t, kvm, key.ID)
+		assert.Equal(t, 8, count)
+	})
+
+	t.Run("re-promoted version survives the next eviction", func(t *testing.T) {
+		kvm := parts.manager(&config.Landscape{MaxKeyVersions: map[string]int{provider: 3}})
+		key := newKeyWithVersions(t, kvm, 5)
+
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+		_, count := countVersions(t, kvm, key.ID)
+		require.Equal(t, 3, count)
+
+		promoted := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+		require.NoError(t, kvm.UpdateVersions(ctx, key.ID, []keymanagement.KeyVersion{
+			{ID: "v0", CreationTime: &promoted},
+		}))
+		require.NoError(t, kvm.EnforceVersionLimit(ctx, key))
+
+		versions, count := countVersions(t, kvm, key.ID)
+		assert.Equal(t, 3, count)
+		assert.Equal(t, "v0", versions[0].NativeID)
+	})
+}
+
+var errSimulatedVersionRepo = errors.New("simulated version repo failure")
+
+type listErrorRepo struct {
+	*repoMock.InMemoryRepository
+}
+
+func (r *listErrorRepo) List(_ context.Context, _ repo.Resource, _ any, _ repo.Query) error {
+	return errSimulatedVersionRepo
+}
+
+type deleteErrorVersionRepo struct {
+	*repoMock.InMemoryRepository
+}
+
+func (r *deleteErrorVersionRepo) List(_ context.Context, _ repo.Resource, result any, _ repo.Query) error {
+	out, ok := result.(*[]*model.KeyVersion)
+	if !ok {
+		return nil
+	}
+	*out = []*model.KeyVersion{{ID: uuid.New(), NativeID: "excess"}}
+	return nil
+}
+
+func (r *deleteErrorVersionRepo) Delete(_ context.Context, _ repo.Resource, _ repo.Query) (bool, error) {
+	return false, errSimulatedVersionRepo
+}
+
+func TestEnforceVersionLimitRepoErrors(t *testing.T) {
+	landscape := &config.Landscape{MaxKeyVersions: map[string]int{"AWS": 1}}
+	key := &model.Key{ID: uuid.New(), Provider: "AWS"}
+	ctx := testutils.CreateCtxWithTenant(uuid.NewString())
+
+	newKVM := func(r repo.Repo) *manager.KeyVersionManager {
+		return manager.NewKeyVersionManager(r, nil, nil, nil, nil, landscape)
+	}
+
+	t.Run("surfaces list error", func(t *testing.T) {
+		kvm := newKVM(&listErrorRepo{InMemoryRepository: repoMock.NewInMemoryRepository()})
+		assert.ErrorIs(t, kvm.EnforceVersionLimit(ctx, key), errSimulatedVersionRepo)
+	})
+
+	t.Run("surfaces delete error", func(t *testing.T) {
+		kvm := newKVM(&deleteErrorVersionRepo{InMemoryRepository: repoMock.NewInMemoryRepository()})
+		assert.ErrorIs(t, kvm.EnforceVersionLimit(ctx, key), errSimulatedVersionRepo)
 	})
 }
