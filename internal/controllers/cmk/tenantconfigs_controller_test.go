@@ -37,6 +37,8 @@ func startAPIServerTenantConfig(t *testing.T, cfg testutils.TestAPIServerConfig)
 }
 
 func TestAPIController_GetTenantKeystores(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIServerTenantConfig(t, testutils.TestAPIServerConfig{})
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -97,6 +99,8 @@ func getWorkflowConfig(t *testing.T, sv cmkapi.ServeMux, tenant string,
 }
 
 func TestAPIController_GetTenantWorkflowConfiguration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should 200 getting workflow config", func(t *testing.T) {
 		db, sv, tenant, keyStorage := startAPIServerTenantConfig(t, testutils.TestAPIServerConfig{})
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -165,6 +169,8 @@ func setupWorkflowConfig(t *testing.T, r *sql.ResourceRepository, ctx context.Co
 }
 
 func TestAPIController_UpdateTenantWorkflowConfiguration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should 200 updating workflow configuration for tenant admin", func(t *testing.T) {
 		db, sv, tenant, keyStorage := startAPIServerTenantConfig(t, testutils.TestAPIServerConfig{})
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -393,6 +399,8 @@ func TestAPIController_UpdateTenantWorkflowConfiguration(t *testing.T) {
 }
 
 func TestAPIController_GetTenantLimits(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should return cluster default system limit when no tenant override", func(t *testing.T) {
 		cfg := testutils.TestAPIServerConfig{
 			Config: config.Config{

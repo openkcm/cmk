@@ -108,6 +108,8 @@ func assertVersion(t *testing.T, dbCon *multitenancy.DB, version int64, versionT
 }
 
 func TestMissingSchemaScripts(t *testing.T) {
+	t.Parallel()
+
 	gooseMigrated, gooseTenant, _ := testutils.NewTestDB(t, testutils.TestDBConfig{
 		CreateDatabase: true,
 	})
@@ -172,6 +174,8 @@ func TestMissingSchemaScripts(t *testing.T) {
 
 //nolint:cyclop
 func TestSchemaMigrations(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name            string
 		target          db.MigrationTarget
@@ -1149,6 +1153,8 @@ func TestSchemaMigrations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			migration := db.Migration{
 				Downgrade: tt.downgrade,
 				Type:      db.SchemaMigration,
@@ -1597,6 +1603,7 @@ func TestDataMigrations(t *testing.T) {
 		assertMigration func(t *testing.T) func(db *multitenancy.DB) error
 		setupData       func(t *testing.T) func(db *multitenancy.DB) error
 		downgrade       bool
+		sequential      bool
 	}{
 		{
 			name:          "Should skip data migration if workflow approvers column does not exists",
@@ -1948,6 +1955,7 @@ func TestDataMigrations(t *testing.T) {
 			target:        db.TenantTarget,
 			version:       6,
 			schemaVersion: new(int64(20)),
+			sequential:    true, // setupData calls t.Chdir, which cannot run in parallel
 			setupData: func(t *testing.T) func(db *multitenancy.DB) error {
 				t.Helper()
 				t.Chdir(t.TempDir())
@@ -2301,6 +2309,10 @@ func TestDataMigrations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if !tt.sequential {
+				t.Parallel()
+			}
+
 			migration := db.Migration{
 				Downgrade: tt.downgrade,
 				Type:      db.DataMigration,
@@ -2347,6 +2359,8 @@ func TestDataMigrations(t *testing.T) {
 // TestRenameWorkflowConfigKeysUpFailsOnDBError verifies that data migration 7
 // (up) propagates a DB error rather than silently succeeding.
 func TestRenameWorkflowConfigKeysUpFailsOnDBError(t *testing.T) {
+	t.Parallel()
+
 	dbCon, m, tenant := setupDataMigration(t, DataMigrationSetup{
 		Target:        db.TenantTarget,
 		SchemaVersion: new(int64(26)),
@@ -2370,6 +2384,8 @@ func TestRenameWorkflowConfigKeysUpFailsOnDBError(t *testing.T) {
 // than no-ops) when run before the flatten schema, so goose retries it instead of
 // marking it applied and skipping the backfill permanently.
 func TestFlattenBackfillFailsWhenSchemaMissing(t *testing.T) {
+	t.Parallel()
+
 	dbCon, m, tenant := setupDataMigration(t, DataMigrationSetup{
 		Target:        db.TenantTarget,
 		SchemaVersion: new(int64(17)), // before flatten schema (00020)
@@ -2398,6 +2414,8 @@ func TestFlattenBackfillFailsWhenSchemaMissing(t *testing.T) {
 // than errors) when run after the cleanup contract (00024) has flattened the
 // schema, so a tenant onboarded post-expand still records version 4.
 func TestFlattenBackfillNoOpsWhenContracted(t *testing.T) {
+	t.Parallel()
+
 	dbCon, m, tenant := setupDataMigration(t, DataMigrationSetup{
 		Target:        db.TenantTarget,
 		SchemaVersion: new(int64(24)), // after the cleanup contract (00024)

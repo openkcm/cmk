@@ -24,6 +24,7 @@ linters:
     - noinlineerr
     - revive
     - tagalign
+    - tparallel
     - varnamelen
     - wrapcheck
     - wsl

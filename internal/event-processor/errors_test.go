@@ -13,6 +13,8 @@ import (
 var errEmpty = errors.New("empty error")
 
 func TestParseOrbitalError(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		input    string
@@ -77,6 +79,8 @@ func TestParseOrbitalError(t *testing.T) {
 }
 
 func TestGetOrbitalError(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		err      error
@@ -103,6 +107,8 @@ func TestGetOrbitalError(t *testing.T) {
 }
 
 func TestIsVersionMismatchError(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name         string
 		errorMessage string

@@ -27,6 +27,8 @@ func SetupSystemGroupManager(t *testing.T) (manager.SystemGroup, repo.Repo, *mul
 }
 
 func TestGetAllSystemGroups(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group"})
@@ -96,6 +98,8 @@ func TestGetAllSystemGroups(t *testing.T) {
 }
 
 func TestGetAllSystemGroupsWarnCoverage(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should warn when a group mixes connected and disconnected systems", func(t *testing.T) {
 		m, r, _, tenant := SetupSystemGroupManager(t)
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -208,6 +212,8 @@ func TestGetAllSystemGroupsWarnCoverage(t *testing.T) {
 }
 
 func TestUpdateSystemGroup(t *testing.T) {
+	t.Parallel()
+
 	m, r, db, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -260,6 +266,8 @@ func TestUpdateSystemGroup(t *testing.T) {
 }
 
 func TestDeleteAllSystemGroups(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -286,6 +294,8 @@ func TestDeleteAllSystemGroups(t *testing.T) {
 }
 
 func TestHandleDeleteSystem(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -339,6 +349,8 @@ func TestHandleDeleteSystem(t *testing.T) {
 }
 
 func TestHandleNewSystem(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -418,6 +430,8 @@ func TestHandleNewSystem(t *testing.T) {
 }
 
 func TestCreateAllSystemGroups(t *testing.T) {
+	t.Parallel()
+
 	m, r, _, tenant := SetupSystemGroupManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 

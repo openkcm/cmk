@@ -134,6 +134,8 @@ func createSystemForTests() *model.System {
 }
 
 func TestNewSystemInformationManager(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name          string
 		opts          []testplugins.RegistryOption
@@ -173,6 +175,8 @@ func TestNewSystemInformationManager(t *testing.T) {
 }
 
 func TestUpdateSystemsDbError(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	forced := testutils.NewDBErrorForced(db, ErrForced)
 	forced.Register()
@@ -185,6 +189,8 @@ func TestUpdateSystemsDbError(t *testing.T) {
 }
 
 func TestUpdateNoSystems(t *testing.T) {
+	t.Parallel()
+
 	si, _, tenant := SetupSystemInfoManager(t)
 
 	err := si.UpdateSystems(testutils.CreateCtxWithTenant(tenant))
@@ -192,6 +198,8 @@ func TestUpdateNoSystems(t *testing.T) {
 }
 
 func TestUpdateSystems(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	r := sql.NewRepository(db)
@@ -241,6 +249,8 @@ func TestUpdateSystems(t *testing.T) {
 }
 
 func TestUpdateSystemByExternalIDDbError(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	forced := testutils.NewDBErrorForced(db, ErrForced)
@@ -254,6 +264,8 @@ func TestUpdateSystemByExternalIDDbError(t *testing.T) {
 }
 
 func TestUpdateSystemByExternalIDNoSystemInformation(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	repository := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -273,6 +285,8 @@ func TestUpdateSystemByExternalIDNoSystemInformation(t *testing.T) {
 }
 
 func TestUpdateSystemByExternalIDNoSystem(t *testing.T) {
+	t.Parallel()
+
 	si, _, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	err := si.UpdateSystemByExternalID(ctx, "system-id")
@@ -280,6 +294,8 @@ func TestUpdateSystemByExternalIDNoSystem(t *testing.T) {
 }
 
 func TestUpdateSystemByExternalID(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	r := sql.NewRepository(db)
@@ -300,6 +316,8 @@ func TestUpdateSystemByExternalID(t *testing.T) {
 }
 
 func TestUpdateSystemByExternalIDReplace(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	r := sql.NewRepository(db)
@@ -322,6 +340,8 @@ func TestUpdateSystemByExternalIDReplace(t *testing.T) {
 // A failing system must not abort the sweep: every system is still visited and
 // the error is surfaced.
 func TestUpdateSystemsContinuesAfterFailure(t *testing.T) {
+	t.Parallel()
+
 	si, db, tenant := SetupSystemInfoManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	r := sql.NewRepository(db)

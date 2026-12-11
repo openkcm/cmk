@@ -20,9 +20,13 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	stdsql "database/sql"
+
 	"github.com/openkcm/cmk/internal/authz"
 	"github.com/openkcm/cmk/internal/config"
+	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/db"
+	"github.com/openkcm/cmk/internal/db/dsn"
 	"github.com/openkcm/cmk/internal/model"
 	"github.com/openkcm/cmk/internal/multitenancy"
 	"github.com/openkcm/cmk/internal/repo"
@@ -131,10 +135,156 @@ var TestDB = config.Database{
 
 type TestDBConfigOpt func(*TestDBConfig)
 
+type templateKey struct {
+	generateTenants int
+	withOrbital     bool
+}
+
 var (
 	oncePostgres sync.Once
-	dbCfg        config.Database
+	baseDBCfg    config.Database
+	adminSQLDB   *stdsql.DB
+	templateMu   sync.Mutex
+	templateDBs  map[templateKey]string
 )
+
+func initDB(tb testing.TB, baseCfg config.Database) {
+	tb.Helper()
+
+	StartPostgresSQL(tb, &baseCfg)
+	baseDBCfg = baseCfg
+
+	dsnStr, err := dsn.FromDBConfig(baseDBCfg)
+	require.NoError(tb, err)
+
+	pool, err := stdsql.Open(constants.DBDriver, dsnStr)
+	require.NoError(tb, err)
+	adminSQLDB = pool
+	templateDBs = make(map[templateKey]string)
+}
+
+func createTemplateDB(tb testing.TB, key templateKey) string {
+	tb.Helper()
+
+	tplName := uniqueName("tpl")
+	// DDL identifiers cannot be parameterized; uniqueName("tpl") produces only letters, digits, and underscores.
+	_, err := adminSQLDB.ExecContext(tb.Context(), "CREATE DATABASE "+tplName) // NOSONAR
+	require.NoError(tb, err)
+
+	tplCfg := baseDBCfg
+	tplCfg.Name = tplName
+
+	waitForTestDB(tb, tplCfg)
+	tplCon, err := db.StartDBConnection(tb.Context(), tplCfg, nil, nil)
+	require.NoError(tb, err)
+
+	migrator, err := db.NewMigrator(sql.NewRepository(tplCon), &config.Config{Database: tplCfg})
+	require.NoError(tb, err)
+
+	_, err = migrator.MigrateToLatest(tb.Context(), db.Migration{
+		Type:   db.SchemaMigration,
+		Target: db.SharedTarget,
+	})
+	require.NoError(tb, err)
+
+	created := make([]*model.Tenant, 0, key.generateTenants+1)
+	for i := range key.generateTenants {
+		schema := processNameForDB(fmt.Sprintf("tenant%d", i))
+		tenant := NewTenant(func(t *model.Tenant) {
+			t.SchemaName = schema
+			t.DomainURL = schema + ".example.com"
+			t.ID = schema
+			t.OwnerID = schema + "-owner-id"
+		})
+		seedDBTenant(tb, tplCon, tenant)
+		created = append(created, tenant)
+	}
+
+	if key.withOrbital {
+		tenant := NewTenant(func(t *model.Tenant) {
+			t.SchemaName = "orbital"
+			t.DomainURL = "orbital.example.com"
+			t.ID = "orbital"
+			t.OwnerID = "orbital-owner-id"
+		})
+		seedDBTenant(tb, tplCon, tenant)
+		created = append(created, tenant)
+	}
+
+	for _, tenant := range created {
+		_, err = migrator.MigrateTenantToLatest(tb.Context(), tenant)
+		require.NoError(tb, err)
+	}
+
+	// Close all connections to the template DB so Postgres allows CREATE DATABASE ... TEMPLATE.
+	sqlDB, err := tplCon.DB.DB()
+	require.NoError(tb, err)
+	require.NoError(tb, sqlDB.Close())
+
+	return tplName
+}
+
+func newTestDBFromTemplate(
+	tb testing.TB,
+	cfg *TestDBConfig,
+) (*multitenancy.DB, []string, config.Database) {
+	tb.Helper()
+
+	key := templateKey{
+		generateTenants: cfg.generateTenants,
+		withOrbital:     cfg.WithOrbital,
+	}
+
+	dbName := uniqueName(tb.Name())
+
+	templateMu.Lock()
+	tplName, ok := templateDBs[key]
+	if !ok {
+		tplName = createTemplateDB(tb, key)
+		templateDBs[key] = tplName
+	}
+	// DDL identifiers cannot be parameterized; both names come from uniqueName (letters, digits, and underscores only).
+	_, err := adminSQLDB.ExecContext( // NOSONAR
+		tb.Context(),
+		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s;", dbName, tplName),
+	)
+	templateMu.Unlock()
+	require.NoError(tb, err)
+
+	cfg.dbCon = baseDBCfg
+	cfg.dbCon.Name = dbName
+
+	waitForTestDB(tb, cfg.dbCon)
+	con, err := db.StartDBConnection(context.Background(), cfg.dbCon, nil, nil)
+	require.NoError(tb, err)
+
+	tb.Cleanup(func() {
+		sqlDB, _ := con.DB.DB()
+		_ = sqlDB.Close()
+		_, _ = adminSQLDB.Exec("DROP DATABASE IF EXISTS " + dbName + " WITH (FORCE);")
+	})
+
+	limitConnPool(tb, con)
+
+	tenantIDs := make([]string, 0, cfg.generateTenants)
+	for i := range cfg.generateTenants {
+		tenantIDs = append(tenantIDs, processNameForDB(fmt.Sprintf("tenant%d", i)))
+	}
+
+	if cfg.TenantRole != "" && len(tenantIDs) > 0 {
+		require.NoError(tb, con.Model(&model.Tenant{}).Where("id IN ?", tenantIDs).Update("role", cfg.TenantRole).Error)
+	}
+
+	if cfg.Logger != nil {
+		con = con.Session(&gorm.Session{Logger: cfg.Logger})
+	}
+
+	return con, tenantIDs, cfg.dbCon
+}
+
+func canUseTemplateDB(cfg TestDBConfig) bool {
+	return cfg.SharedVersion == nil && cfg.TenantVersion == nil && len(cfg.initTenants) == 0
+}
 
 // NewTestDB sets up a test database connection and creates tenants as needed.
 // It returns a pointer to the multitenancy.DB instance, a slice of tenant IDs and it's config.
@@ -167,11 +317,15 @@ func NewTestDB(tb testing.TB, cfg TestDBConfig, opts ...TestDBConfigOpt) (*multi
 	}
 
 	oncePostgres.Do(func() {
-		StartPostgresSQL(tb, &cfg.dbCon)
-		cfg.dbCon = NewIsolatedDB(tb, cfg.dbCon)
-		dbCfg = cfg.dbCon
+		initDB(tb, cfg.dbCon)
 	})
-	cfg.dbCon = dbCfg
+
+	if canUseTemplateDB(cfg) {
+		return newTestDBFromTemplate(tb, &cfg)
+	}
+
+	cfg.dbCon = baseDBCfg
+	cfg.CreateDatabase = true
 
 	dbCon := newTestDBCon(tb, &cfg)
 
@@ -202,24 +356,8 @@ func NewTestDB(tb testing.TB, cfg TestDBConfig, opts ...TestDBConfigOpt) (*multi
 		return dbCon, tenantIDs, cfg.dbCon
 	}
 
-	if cfg.CreateDatabase {
-		for i := range cfg.generateTenants {
-			schema := processNameForDB(fmt.Sprintf("tenant%d", i))
-			tenant := NewTenant(func(t *model.Tenant) {
-				t.SchemaName = schema
-				t.DomainURL = schema + ".example.com"
-				t.ID = schema
-				t.OwnerID = schema + "-owner-id"
-				if cfg.TenantRole != "" {
-					t.Role = cfg.TenantRole
-				}
-			})
-			CreateDBTenant(tb, dbCon, tenant)
-			tenantIDs = append(tenantIDs, tenant.ID)
-			created = append(created, tenant)
-		}
-	} else {
-		schema := uniqueName(tb.Name())
+	for i := range cfg.generateTenants {
+		schema := processNameForDB(fmt.Sprintf("tenant%d", i))
 		tenant := NewTenant(func(t *model.Tenant) {
 			t.SchemaName = schema
 			t.DomainURL = schema + ".example.com"
@@ -251,16 +389,12 @@ func NewTestDB(tb testing.TB, cfg TestDBConfig, opts ...TestDBConfigOpt) (*multi
 	return dbCon, tenantIDs, cfg.dbCon
 }
 
-// migrateTestTenants runs tenant-schema migrations for the tenants created by a
-// single NewTestDB call. Because every NewTestDB call in a package process shares
-// one database, migrating via the global TenantTarget path (which walks every
-// tenant row in the DB) makes one test touch schemas that sibling parallel tests
-// are concurrently creating and dropping — producing a "goose_db_schema_version
-// does not exist" (42P01) race. Migrating only this call's own tenants avoids it.
-//
-// Version pinning is only used by the dedicated migration tests, which are not
-// subject to that cross-test race, so the global path is preserved for them.
-func migrateTestTenants(tb testing.TB, cfg TestDBConfig, migrator db.Migrator, tenants []*model.Tenant) {
+func migrateTestTenants(
+	tb testing.TB,
+	cfg TestDBConfig,
+	migrator db.Migrator,
+	tenants []*model.Tenant,
+) {
 	tb.Helper()
 
 	if cfg.TenantVersion != nil {
@@ -317,6 +451,23 @@ func runMigration(
 	}
 }
 
+func seedDBTenant(tb testing.TB, dbCon *multitenancy.DB, tenant *model.Tenant) {
+	tb.Helper()
+
+	require.NoError(tb, dbCon.Create(&tenant).Error)
+
+	quotedSchema := `"` + strings.ReplaceAll(tenant.SchemaName, `"`, `""`) + `"`
+	require.NoError(tb, dbCon.Exec("CREATE SCHEMA IF NOT EXISTS "+quotedSchema).Error)
+	require.NoError(tb, dbCon.Exec(
+		fmt.Sprintf(
+			`CREATE TABLE IF NOT EXISTS %s.%s (`+
+				`id uuid PRIMARY KEY, name varchar(255) UNIQUE, description text, `+
+				`data jsonb, created_at timestamptz, updated_at timestamptz)`,
+			quotedSchema, TestModelName,
+		),
+	).Error)
+}
+
 func CreateDBTenant(
 	tb testing.TB,
 	dbCon *multitenancy.DB,
@@ -332,10 +483,7 @@ func CreateDBTenant(
 		assert.NoError(tb, err)
 	})
 
-	require.NoError(tb, dbCon.Create(&tenant).Error)
-
-	require.NoError(tb, dbCon.RegisterModels(tb.Context(), &TestModel{}))
-	require.NoError(tb, dbCon.MigrateTenantModels(tb.Context(), tenant.ID))
+	seedDBTenant(tb, dbCon, tenant)
 }
 
 // WithInitTenants creates the provided tenants on the DB
@@ -418,11 +566,23 @@ func processNameForDB(n string) string {
 	return name
 }
 
-// newTestDBCon gets a PostgreSQL instance for the tests
-// If cfg.RequiresMultitenancy create a separate database to test multitenancy
-//
-// This is intended for internal use. In most cases please use NewTestDB
-// to setup a DB for unit tests
+func waitForTestDB(tb testing.TB, cfg config.Database) {
+	tb.Helper()
+
+	dsnStr, err := dsn.FromDBConfig(cfg)
+	require.NoError(tb, err)
+	pool, err := stdsql.Open(constants.DBDriver, dsnStr)
+	require.NoError(tb, err)
+	defer pool.Close()
+
+	require.EventuallyWithT(tb, func(t *assert.CollectT) {
+		ctx, cancel := context.WithTimeout(tb.Context(), time.Second)
+		defer cancel()
+		assert.NoError(t, pool.PingContext(ctx))
+	}, 3*time.Second, 100*time.Millisecond, "database %s did not become ready", cfg.Name)
+}
+
+// newTestDBCon opens a test connection, creating a separate database when requested.
 func newTestDBCon(tb testing.TB, cfg *TestDBConfig) *multitenancy.DB {
 	tb.Helper()
 
@@ -430,6 +590,7 @@ func newTestDBCon(tb testing.TB, cfg *TestDBConfig) *multitenancy.DB {
 		cfg.dbCon = NewIsolatedDB(tb, cfg.dbCon)
 	}
 
+	waitForTestDB(tb, cfg.dbCon)
 	// Create new context so cleanup functions execute
 	ctx := context.Background()
 
@@ -472,6 +633,7 @@ func limitConnPool(tb testing.TB, con *multitenancy.DB) {
 func NewIsolatedDB(tb testing.TB, cfg config.Database) config.Database {
 	tb.Helper()
 
+	waitForTestDB(tb, cfg)
 	con, err := db.StartDBConnection(
 		tb.Context(),
 		cfg,
