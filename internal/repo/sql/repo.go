@@ -77,6 +77,7 @@ func (r *ResourceRepository) WithTenant(
 	// Inside a transaction, dont call WithTenant
 	// so a new transaction is not started
 	if txDB != nil && ok {
+		db = db.WithContext(ctx)
 		reset, err := db.UseTenant(ctx, schemaName)
 
 		defer func() {
@@ -446,7 +447,7 @@ func (r *ResourceRepository) Transaction(ctx context.Context, txFunc repo.Transa
 	if _, ok := ctx.Value(dbCtxKey).(*multitenancy.DB); ok {
 		return txFunc(ctx)
 	}
-	err := r.db.Transaction(
+	err := r.db.WithContext(ctx).Transaction(
 		func(db *multitenancy.DB) error {
 			ctx := context.WithValue(ctx, dbCtxKey, db)
 			return txFunc(ctx)
@@ -467,7 +468,7 @@ func (r *ResourceRepository) getSchemaFromCtx(ctx context.Context) (string, erro
 
 	var existingTenant model.Tenant
 
-	err = r.db.Where(repo.IDField+" = ?", tenant).First(&existingTenant).Error
+	err = r.db.WithContext(ctx).Where(repo.IDField+" = ?", tenant).First(&existingTenant).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", repo.ErrTenantNotFound
 	} else if err != nil {
