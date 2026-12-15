@@ -9,7 +9,7 @@ package constants
 //   - RetentionPeriodDays must be at least 7 so completed and revoked workflows
 //     remain auditable; at most 30 to bound storage growth.
 //   - MaxExpiryPeriodDays is capped at 7 to prevent workflows from remaining
-//     open indefinitely.
+//     open indefinitely; the minimum of 1 ensures the value is a valid duration.
 //
 // These values are enforced at three independent layers (OpenAPI schema,
 // manager validation, and database CHECK constraints) and are covered by
@@ -22,6 +22,7 @@ const (
 	DefaultRetentionPeriodDays = 30
 	MaxRetentionPeriodDays     = 30
 
+	MinAllowedExpiryPeriodDays = 1
 	DefaultExpiryPeriodDays    = 7
 	MaxAllowedExpiryPeriodDays = 7
 )
