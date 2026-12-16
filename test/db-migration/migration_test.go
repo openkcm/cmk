@@ -1657,6 +1657,33 @@ func TestDataMigrations(t *testing.T) {
 			downgrade:     true,
 		},
 		{
+			name:          "Should clamp out-of-bounds max_expiry_period_days on flat schema",
+			target:        db.TenantTarget,
+			version:       2,
+			schemaVersion: new(int64(26)),
+			setupData: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					return db.Exec(`
+						INSERT INTO tenant_configs ("key", value, "type") VALUES
+							('max_expiry_period_days', '0', 'workflow')
+					`).Error
+				}
+			},
+			assertMigration: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					var value string
+					err := db.Raw(
+						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_expiry_period_days'`,
+					).Scan(&value).Error
+					assert.NoError(t, err)
+					assert.Equal(t, "7", value, "zero value must be clamped to MaxAllowedExpiryPeriodDays")
+					return nil
+				}
+			},
+		},
+		{
 			name:            "Should migrate down repair keystore config shape",
 			target:          db.TenantTarget,
 			version:         3,
@@ -2188,6 +2215,114 @@ func TestDataMigrations(t *testing.T) {
 			},
 		},
 		{
+			name:          "Should clamp max_expiry_period_days='0' during rename",
+			target:        db.TenantTarget,
+			version:       7,
+			schemaVersion: new(int64(26)),
+			setupData: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					return db.Exec(`
+						INSERT INTO tenant_configs ("key", value, "type") VALUES
+							('max_expiry_period_days', '0', 'workflow')
+					`).Error
+				}
+			},
+			assertMigration: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					type row struct {
+						Key   string `gorm:"column:key"`
+						Value string `gorm:"column:value"`
+					}
+					var rows []row
+					err := db.Raw(
+						`SELECT "key", value FROM tenant_configs WHERE "type" = 'workflow' ORDER BY "key"`,
+					).Scan(&rows).Error
+					assert.NoError(t, err)
+
+					byKey := make(map[string]string, len(rows))
+					for _, r := range rows {
+						byKey[r.Key] = r.Value
+					}
+
+					// Old key gone; new key present with clamped value.
+					assert.NotContains(t, byKey, "max_expiry_period_days", "old key must be renamed away")
+					assert.Equal(t, "7", byKey["max_allowed_expiry_period_days"],
+						"zero value must be clamped to MaxAllowedExpiryPeriodDays")
+					return nil
+				}
+			},
+		},
+		{
+			name:          "Should clamp max_expiry_period_days above max during rename",
+			target:        db.TenantTarget,
+			version:       7,
+			schemaVersion: new(int64(26)),
+			setupData: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					return db.Exec(`
+						INSERT INTO tenant_configs ("key", value, "type") VALUES
+							('max_expiry_period_days', '8', 'workflow')
+					`).Error
+				}
+			},
+			assertMigration: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					var count int
+					err := db.Raw(
+						`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_expiry_period_days'`,
+					).Scan(&count).Error
+					assert.NoError(t, err)
+					assert.Equal(t, 0, count, "old key must be renamed away")
+
+					var value string
+					err = db.Raw(
+						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_allowed_expiry_period_days'`,
+					).Scan(&value).Error
+					assert.NoError(t, err)
+					assert.Equal(t, "7", value, "above-max value must be clamped to MaxAllowedExpiryPeriodDays on rename")
+					return nil
+				}
+			},
+		},
+		{
+			name:          "Should clamp non-numeric max_expiry_period_days during rename",
+			target:        db.TenantTarget,
+			version:       7,
+			schemaVersion: new(int64(26)),
+			setupData: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					return db.Exec(`
+						INSERT INTO tenant_configs ("key", value, "type") VALUES
+							('max_expiry_period_days', 'abc', 'workflow')
+					`).Error
+				}
+			},
+			assertMigration: func(t *testing.T) func(db *multitenancy.DB) error {
+				t.Helper()
+				return func(db *multitenancy.DB) error {
+					var count int
+					err := db.Raw(
+						`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_expiry_period_days'`,
+					).Scan(&count).Error
+					assert.NoError(t, err)
+					assert.Equal(t, 0, count, "old key must be renamed away")
+
+					var value string
+					err = db.Raw(
+						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_allowed_expiry_period_days'`,
+					).Scan(&value).Error
+					assert.NoError(t, err)
+					assert.Equal(t, "7", value, "non-numeric value must be clamped to MaxAllowedExpiryPeriodDays on rename")
+					return nil
+				}
+			},
+		},
+		{
 			name:          "Should migrate down 00007 rename workflow config keys",
 			target:        db.TenantTarget,
 			version:       7,
@@ -2364,6 +2499,50 @@ func TestRenameWorkflowConfigKeysUpFailsOnDBError(t *testing.T) {
 		Target: db.TenantTarget,
 	}, 7)
 	assert.Error(t, err)
+}
+
+// TestRenameWorkflowConfigKeysIdempotent verifies that migration 7 is a no-op
+// when all keys are already renamed.
+func TestRenameWorkflowConfigKeysIdempotent(t *testing.T) {
+	dbCon, m, tenant := setupDataMigration(t, DataMigrationSetup{
+		Target:        db.TenantTarget,
+		SchemaVersion: new(int64(26)),
+		Version:       6,
+	})
+
+	// All keys already in post-migration state.
+	err := dbCon.WithTenant(t.Context(), tenant, func(tx *multitenancy.DB) error {
+		return tx.Exec(`
+			INSERT INTO tenant_configs ("key", value, "type") VALUES
+				('required_approvals',              '2',  'workflow'),
+				('min_allowed_approvals',           '2',  'workflow'),
+				('max_allowed_approvals',           '5',  'workflow'),
+				('retention_period_days',           '30', 'workflow'),
+				('min_allowed_retention_period_days', '7', 'workflow'),
+				('max_allowed_retention_period_days', '30','workflow'),
+				('expiry_period_days',              '7',  'workflow'),
+				('max_allowed_expiry_period_days',  '7',  'workflow')
+		`).Error
+	})
+	require.NoError(t, err)
+
+	_, err = m.MigrateTo(t.Context(), db.Migration{
+		Type:   db.DataMigration,
+		Target: db.TenantTarget,
+	}, 7)
+	require.NoError(t, err, "migration must succeed when rows are already in post-migration state")
+
+	// Values must be unchanged after the no-op run.
+	err = dbCon.WithTenant(t.Context(), tenant, func(tx *multitenancy.DB) error {
+		var value string
+		err := tx.Raw(
+			`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_allowed_expiry_period_days'`,
+		).Scan(&value).Error
+		assert.NoError(t, err)
+		assert.Equal(t, "7", value, "idempotent run must leave existing valid values unchanged")
+		return nil
+	})
+	require.NoError(t, err)
 }
 
 // TestFlattenBackfillFailsWhenSchemaMissing verifies the backfill errors (rather

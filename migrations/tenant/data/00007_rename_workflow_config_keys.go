@@ -23,12 +23,26 @@ import (
 // Any renamed key whose value is '0' is set to its default so the application
 // never reads a zero that would fail validation.
 func upRenameWorkflowConfigKeys(ctx context.Context, tx *sql.Tx) error {
+	// Rename + clamp together: out-of-range values would violate the CHECK on the new key name.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE tenant_configs
+		SET "key" = 'max_allowed_expiry_period_days',
+		    value  = CASE
+		                WHEN value ~ '^\d+$' AND value::int BETWEEN $2::int AND $1::int THEN value
+		                ELSE $1
+		            END
+		WHERE "type" = 'workflow' AND "key" = 'max_expiry_period_days'
+		`, strconv.Itoa(constants.MaxAllowedExpiryPeriodDays),
+		strconv.Itoa(constants.MinAllowedExpiryPeriodDays)); err != nil {
+		return err
+	}
+
 	renames := [][2]string{
 		{"max_approvals", "max_allowed_approvals"},
 		{"min_retention_period_days", "min_allowed_retention_period_days"},
 		{"max_retention_period_days", "max_allowed_retention_period_days"},
 		{"default_expiry_period_days", "expiry_period_days"},
-		{"max_expiry_period_days", "max_allowed_expiry_period_days"},
+		// max_expiry_period_days is handled atomically above.
 		{"minimum_approvals", "required_approvals"},
 	}
 

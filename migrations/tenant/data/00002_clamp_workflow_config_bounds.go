@@ -3,6 +3,9 @@ package tenantdatamigrations
 import (
 	"context"
 	"database/sql"
+	"strconv"
+
+	"github.com/openkcm/cmk/internal/constants"
 )
 
 // upClampWorkflowConfigBounds clamps any existing WORKFLOW_CONFIG rows that
@@ -17,7 +20,7 @@ func upClampWorkflowConfigBounds(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if !jsonb {
-		return nil
+		return clampFlatMaxExpiryPeriodDays(ctx, tx)
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -55,12 +58,40 @@ func upClampWorkflowConfigBounds(ctx context.Context, tx *sql.Tx) error {
 		SET value = jsonb_set(
 			value,
 			'{maxExpiryPeriodDays}',
-			to_jsonb(LEAST(7, (value->>'maxExpiryPeriodDays')::int))
+			to_jsonb(LEAST($1, (value->>'maxExpiryPeriodDays')::int))
 		)
 		WHERE key = 'WORKFLOW_CONFIG'
 		  AND (value->>'maxExpiryPeriodDays') IS NOT NULL
-		  AND (value->>'maxExpiryPeriodDays')::int > 7
-	`)
+		  AND (value->>'maxExpiryPeriodDays')::int > $1
+	`, constants.MaxAllowedExpiryPeriodDays)
+	return err
+}
+
+// clampFlatMaxExpiryPeriodDays clamps max_expiry_period_days on the flat TEXT
+// schema; no-ops when tenant_configs or its TEXT value column does not exist.
+func clampFlatMaxExpiryPeriodDays(ctx context.Context, tx *sql.Tx) error {
+	var flat bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_name  = 'tenant_configs'
+			  AND column_name = 'value'
+			  AND data_type   = 'text'
+			  AND table_schema = current_schema()
+		)
+	`).Scan(&flat); err != nil {
+		return err
+	}
+	if !flat {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE tenant_configs
+		SET value = $1
+		WHERE "type" = 'workflow'
+		  AND "key"  = 'max_expiry_period_days'
+		  AND (value !~ '^\d+$' OR value::int NOT BETWEEN $2::int AND $1::int)
+	`, strconv.Itoa(constants.MaxAllowedExpiryPeriodDays), strconv.Itoa(constants.MinAllowedExpiryPeriodDays))
 	return err
 }
 
