@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
+	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	"github.com/openkcm/cmk/internal/testutils"
 )
@@ -56,6 +57,7 @@ func setupBoundsTest(t *testing.T) (cmkapi.ServeMux, string, http.Header) {
 	businessUserData := &auth.ClientData{
 		Identifier: authClient.Identifier,
 		Groups:     []string{authClient.Group.IAMIdentifier},
+		Type:       constants.ClientDataTypeUser,
 	}
 
 	privateKey, ok := keyStorage.GetPrivateKey(0)

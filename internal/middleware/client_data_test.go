@@ -152,7 +152,7 @@ func (td *testData) createValidBusinessUserData(t *testing.T, keyID int) (string
 
 	businessUserData := auth.ClientData{
 		Identifier:         "test-identifier",
-		Type:               "test-type",
+		Type:               constants.ClientDataTypeUser,
 		Email:              "test@example.com",
 		Region:             "test-region",
 		Groups:             []string{"group1", "group2"},
@@ -328,7 +328,7 @@ func getTestScenarios() []testScenario {
 
 				businessUserData := auth.ClientData{
 					Identifier:         "test-identifier",
-					Type:               "test-type",
+					Type:               constants.ClientDataTypeUser,
 					Email:              "test@example.com",
 					Region:             "test-region",
 					AuthContext:        map[string]string{"issuer": "test-issuer"},
@@ -349,7 +349,7 @@ func getTestScenarios() []testScenario {
 
 				businessUserData := auth.ClientData{
 					Identifier:         "test-identifier",
-					Type:               "test-type",
+					Type:               constants.ClientDataTypeUser,
 					Email:              "test@example.com",
 					Region:             "test-region",
 					AuthContext:        map[string]string{"issuer": "test-issuer"},
@@ -436,7 +436,7 @@ func TestBusinessUserDataMiddleware(t *testing.T) {
 					assert.Equal(t, "test@example.com", businessUserDataFromContext.Email)
 					assert.Equal(t, []string{"group1", "group2"}, businessUserDataFromContext.Groups)
 					assert.Equal(t, "test-region", businessUserDataFromContext.Region)
-					assert.Equal(t, "test-type", businessUserDataFromContext.Type)
+					assert.Equal(t, constants.ClientDataTypeUser, businessUserDataFromContext.Type)
 					assert.Equal(t, "test-identifier", businessUserDataFromContext.Identifier)
 					assert.Equal(t, auth.SignatureAlgorithmRS256, businessUserDataFromContext.SignatureAlgorithm)
 					assert.Equal(
@@ -450,6 +450,109 @@ func TestBusinessUserDataMiddleware(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestBusinessUserDataMiddleware_TechnicalUser(t *testing.T) {
+	td := setupTestEnvironment(t)
+	roleGetter := &mockRoleGetter{}
+
+	createTechnicalUserData := func(userType string) (string, string) {
+		cd := auth.ClientData{
+			Identifier:         "service-client",
+			Type:               userType,
+			KeyID:              "0",
+			SignatureAlgorithm: auth.SignatureAlgorithmRS256,
+			CreatedAt:          time.Now(),
+			TTL:                1 * time.Minute,
+		}
+		return td.createCustomBusinessUserData(t, cd)
+	}
+
+	t.Run("technical_user_bypasses_group_validation", func(t *testing.T) {
+		data, sig := createTechnicalUserData(constants.ClientDataTypeTechnicalUser)
+
+		var capturedUserType string
+		var capturedRole constants.TechnicalRole
+		handler := middleware.BusinessUserDataMiddleware(td.signingKeysStorage, nil, roleGetter)(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				capturedUserType, _ = cmkcontext.ExtractUserType(r.Context())
+				capturedRole, _ = cmkcontext.ExtractTechnicalRole(r.Context())
+				w.WriteHeader(http.StatusOK)
+			}),
+		)
+
+		req := httptest.NewRequest(http.MethodGet, "https://example.com", nil)
+		req.Header.Set(auth.HeaderClientData, data)
+		req.Header.Set(auth.HeaderClientDataSignature, sig)
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.Equal(t, string(constants.TechnicalUser), capturedUserType)
+		assert.Equal(t, constants.TechnicalRole("service-client"), capturedRole)
+	})
+
+	t.Run("technical_user_stores_filtered_idm_auth_context", func(t *testing.T) {
+		cd := auth.ClientData{
+			Identifier:         "service-client",
+			Type:               constants.ClientDataTypeTechnicalUser,
+			KeyID:              "0",
+			SignatureAlgorithm: auth.SignatureAlgorithmRS256,
+			CreatedAt:          time.Now(),
+			TTL:                1 * time.Minute,
+			AuthContext: map[string]string{
+				"issuer":    "https://sso.example.com",
+				"client_id": "service-client",
+				"app_tid":   "tenant-123",
+				"extra":     "should-be-filtered-out",
+			},
+		}
+		data, sig := td.createCustomBusinessUserData(t, cd)
+
+		var capturedIDMAuthCtx map[string]string
+		authContextFields := []string{"issuer", "client_id", "app_tid"}
+		handler := middleware.BusinessUserDataMiddleware(td.signingKeysStorage, authContextFields, roleGetter)(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				capturedIDMAuthCtx = cmkcontext.ExtractIDMAuthContext(r.Context())
+				w.WriteHeader(http.StatusOK)
+			}),
+		)
+
+		req := httptest.NewRequest(http.MethodGet, "https://example.com", nil)
+		req.Header.Set(auth.HeaderClientData, data)
+		req.Header.Set(auth.HeaderClientDataSignature, sig)
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
+		assert.Equal(t, map[string]string{
+			"issuer":    "https://sso.example.com",
+			"client_id": "service-client",
+			"app_tid":   "tenant-123",
+		}, capturedIDMAuthCtx)
+	})
+
+	t.Run("unknown_type_is_rejected", func(t *testing.T) {
+		data, sig := createTechnicalUserData("other-type")
+
+		handler := middleware.BusinessUserDataMiddleware(td.signingKeysStorage, nil, roleGetter)(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}),
+		)
+
+		req := httptest.NewRequest(http.MethodGet, constants.BasePath+"/keys", nil)
+		req.Pattern = "GET " + constants.BasePath + "/keys"
+		req.Header.Set(auth.HeaderClientData, data)
+		req.Header.Set(auth.HeaderClientDataSignature, sig)
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Result().StatusCode)
+	})
 }
 
 func TestBusinessUserDataMiddleware_RoleValidation(t *testing.T) {
@@ -580,7 +683,7 @@ func TestBusinessUserDataMiddleware_RoleValidation(t *testing.T) {
 				// Create client data with the specified groups
 				businessUserData := auth.ClientData{
 					Identifier:         "test-identifier",
-					Type:               "test-type",
+					Type:               constants.ClientDataTypeUser,
 					Email:              "test@example.com",
 					Region:             "test-region",
 					Groups:             tc.clientGroups,

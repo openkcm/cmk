@@ -212,6 +212,7 @@ func getBusinessUserData(identifier string, groupNames []string) *auth.ClientDat
 	return &auth.ClientData{
 		Identifier: identifier,
 		Groups:     groupNames,
+		Type:       constants.ClientDataTypeUser,
 	}
 }
 
@@ -227,6 +228,9 @@ func NewSignedBusinessUserDataHeaders(
 	// Set required fields for signing
 	clientData.KeyID = strconv.Itoa(keyID)
 	clientData.SignatureAlgorithm = auth.SignatureAlgorithmRS256
+	if clientData.Type == "" {
+		clientData.Type = constants.ClientDataTypeUser
+	}
 
 	// Generate signed headers using the auth package
 	clientDataHeader, signatureHeader, err := clientData.Encode(privateKey)
