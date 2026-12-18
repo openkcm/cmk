@@ -28,6 +28,7 @@ var (
 	ErrVerifySignatureFailed    = errors.New("failed to verify client data signature")
 	ErrDecodeBusinessUserData   = errors.New("failed to decode business data from header")
 	ErrTriedToBeSystem          = errors.New("attempted to be system")
+	ErrUnknownClientDataType    = errors.New("unknown client data type")
 )
 
 // RoleGetter defines the interface for getting roles from group IAM identifiers for better unit testing
@@ -75,7 +76,7 @@ func canBypassBusinessUserData(r *http.Request) bool {
 }
 
 // prepareContext extracts, validates, and verifies client data from request
-func prepareContext(
+func prepareContext( //nolint:cyclop
 	r *http.Request,
 	signingKeyStorage keyvalue.ReadOnlyStringToBytesStorage,
 	authContextFields []string,
@@ -107,16 +108,30 @@ func prepareContext(
 		return r.Context(), err
 	}
 
-	ctx := cmkcontext.InjectBusinessUserData(r.Context(), businessUserData, authContextFields)
+	switch businessUserData.Type {
+	case constants.ClientDataTypeTechnicalUser:
+		ctx, err := cmkcontext.InjectTechnicalUserData(r.Context(), constants.TechnicalRole(businessUserData.Identifier))
+		if err != nil {
+			return ctx, err
+		}
+		ctx = cmkcontext.InjectIDMAuthContext(ctx, filterAuthContext(businessUserData.AuthContext, authContextFields))
+		return ctx, nil
+	case constants.ClientDataTypeUser:
+		filteredAuthCtx := filterAuthContext(businessUserData.AuthContext, authContextFields)
+		ctx := cmkcontext.InjectBusinessUserData(r.Context(), businessUserData, authContextFields)
+		ctx = cmkcontext.InjectIDMAuthContext(ctx, filteredAuthCtx)
 
-	// Validate group roles after injecting the real client identity so that
-	// GetRoleFromIAM has a proper identity in context.
-	err = validateGroupRoles(r.WithContext(ctx), businessUserData, roleGetter)
-	if err != nil {
-		return r.Context(), err
+		// Validate group roles after injecting the real client identity so that
+		// GetRoleFromIAM has a proper identity in context.
+		err = validateGroupRoles(r.WithContext(ctx), businessUserData, roleGetter)
+		if err != nil {
+			return r.Context(), err
+		}
+
+		return ctx, nil
+	default:
+		return r.Context(), fmt.Errorf("%w: %q", ErrUnknownClientDataType, businessUserData.Type)
 	}
-
-	return ctx, nil
 }
 
 // extractBusinessUserData retrieves and decodes client data from request headers
@@ -220,4 +235,14 @@ func validateGroupRoles(
 	}
 
 	return nil
+}
+
+func filterAuthContext(src map[string]string, fields []string) map[string]string {
+	out := make(map[string]string, len(fields))
+	for _, f := range fields {
+		if v, ok := src[f]; ok {
+			out[f] = v
+		}
+	}
+	return out
 }
