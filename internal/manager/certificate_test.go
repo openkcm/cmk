@@ -68,6 +68,8 @@ func SetupCertificateManager(
 }
 
 func TestCertificate_UpdateCertificate(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupCertificateManager(t)
 	assert.NotNil(t, db)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -114,6 +116,8 @@ func TestCertificate_UpdateCertificate(t *testing.T) {
 }
 
 func TestCertificateManager_RequestNewCertificate(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name                string
 		commonName          string
@@ -250,6 +254,8 @@ func TestCertificateManager_RequestNewCertificate(t *testing.T) {
 }
 
 func TestRotateExpiredCertificates(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should rotate expired certs", func(t *testing.T) {
 		m, db, tenant := SetupCertificateManager(t)
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -337,6 +343,8 @@ func TestRotateExpiredCertificates(t *testing.T) {
 }
 
 func TestCertificateManager_RotateCertificate(t *testing.T) {
+	t.Parallel()
+
 	privateKey, err := crypto.GeneratePrivateKey(manager.DefaultKeyBitSize)
 	assert.NoError(t, err)
 	m, _, tenant := SetupCertificateManager(t)
@@ -468,6 +476,8 @@ func parseCertLocality(t *testing.T, certPEM string) []string {
 }
 
 func TestResolveRotationLocality(t *testing.T) {
+	t.Parallel()
+
 	m, _, _, privateKey := setupCertificateManagerWithCapturingMock(t)
 
 	const region = "eu-west-1"
@@ -519,6 +529,8 @@ func TestResolveRotationLocality(t *testing.T) {
 }
 
 func TestRotateExpiredCertificates_LocalityAndCommonName(t *testing.T) {
+	t.Parallel()
+
 	const region = "eu-west-1"
 	const tenantLocality = "tenant-abc-123"
 	const commonName = "my-cert"
@@ -581,6 +593,8 @@ func TestRotateExpiredCertificates_LocalityAndCommonName(t *testing.T) {
 }
 
 func TestGetDefaultHYOKClientCert_RotationLocality(t *testing.T) {
+	t.Parallel()
+
 	const region = "eu-west-1"
 
 	tests := []struct {
@@ -636,6 +650,8 @@ func TestGetDefaultHYOKClientCert_RotationLocality(t *testing.T) {
 }
 
 func TestGetCertificateByPurpose(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupCertificateManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -659,6 +675,8 @@ func TestGetCertificateByPurpose(t *testing.T) {
 }
 
 func TestCertificateManager_GetDefaultClientCert(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupCertificateManager(t)
 	r := sql.NewRepository(db)
 

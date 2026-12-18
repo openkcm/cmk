@@ -66,6 +66,8 @@ func setupKeyVersionManager(t *testing.T) (*manager.KeyVersionManager, repo.Repo
 }
 
 func TestKeyVersionManager_List(t *testing.T) {
+	t.Parallel()
+
 	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -183,6 +185,8 @@ func TestKeyVersionManager_List(t *testing.T) {
 }
 
 func TestUpdateVersions(t *testing.T) {
+	t.Parallel()
+
 	kvm, r, tenant, keyConfigID := setupKeyVersionManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 

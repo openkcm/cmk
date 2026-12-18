@@ -129,6 +129,8 @@ func SetupKeyConfigManager(tb testing.TB) (*manager.KeyConfigManager, *multitena
 }
 
 func TestNewKeyConfigManager(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should create key config manager", func(t *testing.T) {
 		m, _, _ := SetupKeyConfigManager(t)
 		assert.NotNil(t, m)
@@ -136,6 +138,8 @@ func TestNewKeyConfigManager(t *testing.T) {
 }
 
 func TestGetKeyConfigurations(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -331,6 +335,8 @@ func TestGetKeyConfigurations(t *testing.T) {
 }
 
 func TestGetKeyConfigurationsOrdering(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "example-user", []string{testAdminGroupIAM})
@@ -370,6 +376,8 @@ func TestGetKeyConfigurationsOrdering(t *testing.T) {
 }
 
 func TestTotalSystemAndKey(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should get keyconfig with two keys and one system", func(t *testing.T) {
 		m, db, tenant := SetupKeyConfigManager(t)
 		assert.NotNil(t, m)
@@ -458,6 +466,8 @@ func TestTotalSystemAndKey(t *testing.T) {
 }
 
 func TestKeyConfigurationsWithGroupID(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	r := sql.NewRepository(db)
@@ -492,6 +502,8 @@ func TestKeyConfigurationsWithGroupID(t *testing.T) {
 }
 
 func TestPostKeyConfigurations(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -653,6 +665,8 @@ func TestPostKeyConfigurations(t *testing.T) {
 }
 
 func TestPostKeyConfigurationsKeyConfigLimit(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should allow creation when under key config limit", func(t *testing.T) {
 		m, db, tenant := SetupKeyConfigManagerWithKeyConfigLimit(t, 2)
 		ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -703,6 +717,8 @@ func TestPostKeyConfigurationsKeyConfigLimit(t *testing.T) {
 }
 
 func TestGetKeyConfigurationsByID(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	r := sql.NewRepository(db)
@@ -803,6 +819,8 @@ func TestGetKeyConfigurationsByID(t *testing.T) {
 }
 
 func TestUpdateKeyConfigurations(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	r := sql.NewRepository(db)
@@ -1120,6 +1138,8 @@ func TestUpdateKeyConfigurations(t *testing.T) {
 }
 
 func TestDeleteKeyConfiguration(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupKeyConfigManager(t)
 	assert.NotNil(t, m)
 	r := sql.NewRepository(db)
@@ -1233,6 +1253,8 @@ func TestDeleteKeyConfiguration(t *testing.T) {
 }
 
 func TestExtendedMetadata(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T) (*manager.KeyConfigManager, *multitenancy.DB, context.Context, *model.Group) {
 		t.Helper()
 		m, db, tenant := SetupKeyConfigManager(t)
@@ -1356,6 +1378,8 @@ func TestExtendedMetadata(t *testing.T) {
 }
 
 func TestTenantConfigManager_GetCertificates(t *testing.T) {
+	t.Parallel()
+
 	privateKey, err := crypto.GeneratePrivateKey(manager.DefaultKeyBitSize)
 	assert.NoError(t, err)
 
@@ -1451,6 +1475,8 @@ func SetupKeyConfigManagerWithLimit(t *testing.T, systemLimit int) (*manager.Key
 }
 
 func TestCanConnectSystemsLimit(t *testing.T) {
+	t.Parallel()
+
 	makeKeyConfigWithEnabledKey := func(t *testing.T, ctx context.Context, r *sql.ResourceRepository) *model.KeyConfiguration {
 		t.Helper()
 		group := testutils.NewGroup(func(_ *model.Group) {})
@@ -1620,6 +1646,8 @@ func SetupKeyConfigManagerWithKeyConfigLimit(t *testing.T, keyConfigLimit int) (
 }
 
 func TestEnforceKeyLimit(t *testing.T) {
+	t.Parallel()
+
 	makeKeyConfig := func(t *testing.T, ctx context.Context, r *sql.ResourceRepository) *model.KeyConfiguration {
 		t.Helper()
 		group := testutils.NewGroup(func(_ *model.Group) {})
@@ -1730,6 +1758,8 @@ func TestEnforceKeyLimit(t *testing.T) {
 }
 
 func TestEnforceKeyConfigLimit(t *testing.T) {
+	t.Parallel()
+
 	seedKeyConfigs := func(t *testing.T, ctx context.Context, r *sql.ResourceRepository, n int) {
 		t.Helper()
 		for range n {
@@ -1809,6 +1839,8 @@ func (r *lockErrorRepo) First(_ context.Context, _ repo.Resource, _ repo.Query) 
 }
 
 func TestEnforceLimitLockErrors(t *testing.T) {
+	t.Parallel()
+
 	newManager := func() *manager.KeyConfigManager {
 		r := &lockErrorRepo{InMemoryRepository: repoMock.NewInMemoryRepository()}
 		tenantCfg := fakeTenantConfigs{limits: model.TenantLimits{Systems: new(1), Keys: new(1), KeyConfigs: new(1)}}

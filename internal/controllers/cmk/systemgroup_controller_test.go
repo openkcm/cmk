@@ -33,6 +33,8 @@ func startAPISystemGroups(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, stri
 }
 
 func TestGetAllSystemGroups(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystemGroups(t)
 	r := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -103,6 +105,8 @@ func TestGetAllSystemGroups(t *testing.T) {
 }
 
 func TestGetAllSystemGroupsExpand(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystemGroups(t)
 	r := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -156,6 +160,8 @@ func TestGetAllSystemGroupsExpand(t *testing.T) {
 }
 
 func TestUpdateSystemGroup(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystemGroups(t)
 	r := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
@@ -251,6 +257,8 @@ func TestUpdateSystemGroup(t *testing.T) {
 }
 
 func TestSystemGroupAuthz(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPISystemGroups(t)
 	r := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)

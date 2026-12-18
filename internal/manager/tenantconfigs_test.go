@@ -67,6 +67,8 @@ func SetupTenantConfigManagerWithRole(t *testing.T, role string, opts ...testplu
 }
 
 func TestNewTenantConfigManager(t *testing.T) {
+	t.Parallel()
+
 	m, _, _ := SetupTenantConfigManager(t)
 
 	assert.NotNil(t, m)
@@ -74,6 +76,8 @@ func TestNewTenantConfigManager(t *testing.T) {
 
 // TestGetDefaultKeystore tests the GetDefaultKeystore method
 func TestGetDefaultKeystore(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DefaultKeystore tenant config not exists, get from pool", func(t *testing.T) {
 		// Arrange
 		configManager, db, tenant := SetupTenantConfigManager(t)
@@ -136,6 +140,8 @@ func TestGetDefaultKeystore(t *testing.T) {
 }
 
 func TestSetDefaultKeystore(t *testing.T) {
+	t.Parallel()
+
 	t.Run("DefaultKeystore tenant config not exists, set default keystore", func(t *testing.T) {
 		// Arrange
 		configManager, _, tenant := SetupTenantConfigManager(t)
@@ -200,6 +206,8 @@ func TestSetDefaultKeystore(t *testing.T) {
 }
 
 func TestGetTenantsKeystore(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should get tenant keystores with hyok", func(t *testing.T) {
 		m, _, tenant := SetupTenantConfigManager(t,
 			testplugins.WithKeyManagement(testplugins.Name, testplugins.NewTestKeyManagement(true, false)))
@@ -327,6 +335,8 @@ func TestGetTenantsKeystore(t *testing.T) {
 }
 
 func TestUpdateWorkflowConfig(t *testing.T) {
+	t.Parallel()
+
 	// Helper to setup config for a tenant
 	setupConfig := func(t *testing.T,
 		mgr *manager.TenantConfigManager, ctx context.Context, cfg *model.WorkflowConfig,
@@ -720,6 +730,8 @@ func storeKsConfig(t *testing.T, db *multitenancy.DB, tenant string, ks *model.K
 }
 
 func TestEnsureKeystoreProvisioned(t *testing.T) {
+	t.Parallel()
+
 	const testPrefix = "test_prefix_"
 
 	cfg := &config.Config{
@@ -821,6 +833,8 @@ func cryptoCertCfg(name, cnPrefix string) *config.Config {
 }
 
 func TestSyncCryptoAccessData(t *testing.T) {
+	t.Parallel()
+
 	const (
 		certName = "crypto-cert-1"
 		cnPrefix = "crypto_"
@@ -906,6 +920,8 @@ func TestSyncCryptoAccessData(t *testing.T) {
 // TestSetWorkflowConfig_FlatRoundTrip verifies SetWorkflowConfig writes flat
 // rows and GetWorkflowConfig reads them back without consulting the legacy blob.
 func TestSetWorkflowConfig_FlatRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	m, _, tenant := SetupTenantConfigManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -934,6 +950,8 @@ func TestSetWorkflowConfig_FlatRoundTrip(t *testing.T) {
 // replace semantics: optional fields present in a previous write must not
 // linger as stale flat rows after a subsequent write that omits them.
 func TestSetDefaultKeystore_ClearsOmittedOptionalFields(t *testing.T) {
+	t.Parallel()
+
 	m, _, tenant := SetupTenantConfigManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -976,6 +994,8 @@ func TestSetDefaultKeystore_ClearsOmittedOptionalFields(t *testing.T) {
 // AccessData, CryptoAccessData and SupportedRegions) and reads it back,
 // verifying all fields survive the flat-row roundtrip.
 func TestSetDefaultKeystore_FlatRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	m, _, tenant := SetupTenantConfigManager(t)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
@@ -1036,6 +1056,8 @@ func TestSetDefaultKeystore_FlatRoundTrip(t *testing.T) {
 }
 
 func TestValidateWorkflowConfig(t *testing.T) {
+	t.Parallel()
+
 	valid := func() *model.WorkflowConfig {
 		return &model.WorkflowConfig{
 			MinAllowedApprovals:           constants.MinAllowedApprovals,
@@ -1084,6 +1106,8 @@ func TestValidateWorkflowConfig(t *testing.T) {
 }
 
 func TestGetTenantLimits(t *testing.T) {
+	t.Parallel()
+
 	t.Run("returns cluster defaults when no overrides stored", func(t *testing.T) {
 		_, db, tenant := SetupTenantConfigManager(t)
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -1124,6 +1148,8 @@ func TestGetTenantLimits(t *testing.T) {
 }
 
 func TestGetTenantConfigByType_Pagination(t *testing.T) {
+	t.Parallel()
+
 	t.Run("fetches all rows when count exceeds DefaultLimit", func(t *testing.T) {
 		_, db, tenant := SetupTenantConfigManager(t)
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -1148,6 +1174,8 @@ func TestGetTenantConfigByType_Pagination(t *testing.T) {
 }
 
 func TestSetSystemGroupsConfig(t *testing.T) {
+	t.Parallel()
+
 	t.Run("persists config when Enabled unchanged (no-op on groups)", func(t *testing.T) {
 		m, _, tenant := SetupTenantConfigManager(t)
 		ctx := testutils.CreateCtxWithTenant(tenant)
@@ -1212,6 +1240,8 @@ func TestSetSystemGroupsConfig(t *testing.T) {
 }
 
 func TestSetTenantLimit(t *testing.T) {
+	t.Parallel()
+
 	cfg := &config.Config{Tenant: config.Tenant{SystemLimit: 50, KeyLimit: 10, KeyConfigLimit: 5}}
 
 	t.Run("Should write, get back from config on nil and overwrite", func(t *testing.T) {

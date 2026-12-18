@@ -34,6 +34,8 @@ func startAPIUserInfo(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, string, 
 }
 
 func TestGetUserInfo(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage := startAPIUserInfo(t)
 	r := sql.NewRepository(db)
 

@@ -35,6 +35,8 @@ func startAPITenant(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, *testutils
 }
 
 func TestGetTenants(t *testing.T) {
+	t.Parallel()
+
 	db, sv, keyStorage := startAPITenant(t)
 	r := sql.NewRepository(db)
 
@@ -134,6 +136,8 @@ func TestGetTenants(t *testing.T) {
 }
 
 func TestGetTenantInfo(t *testing.T) {
+	t.Parallel()
+
 	db, sv, keyStorage := startAPITenant(t)
 	r := sql.NewRepository(db)
 
@@ -253,6 +257,8 @@ func TestGetTenantInfo(t *testing.T) {
 }
 
 func TestGetTenantsCount(t *testing.T) {
+	t.Parallel()
+
 	db, sv, keyStorage := startAPITenant(t)
 	r := sql.NewRepository(db)
 

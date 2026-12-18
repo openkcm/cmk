@@ -41,9 +41,10 @@ test: install-gotestsum
 		-- -count=1 -covermode=atomic -coverpkg=./... \
 		-args -test.gocoverdir=$(pwd)/cover
 
+	# Delete long lasting testcontainers
+	@for id in $$(docker ps -aq --filter 'name=^/testcontainers-'); do docker rm -f $$id; done
+
 	go tool covdata textfmt -i=./cover -o cover.out
-
-
 
 benchmark:
 	go test ./benchmark -bench=.

@@ -25,6 +25,8 @@ func SetupUserManager(t *testing.T) (manager.User, *multitenancy.DB, string) {
 }
 
 func TestGetRoleFromGroupIAMIdentifiers(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupUserManager(t)
 	r := sql.NewRepository(db)
 	ctx := testutils.CreateCtxWithTenant(tenant)
