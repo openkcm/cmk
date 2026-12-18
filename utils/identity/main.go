@@ -16,10 +16,9 @@ func GetUserName(
 	identityManager identitymanagement.IdentityManagement,
 	id string,
 ) (string, error) {
-	authCtx, err := cmkContext.ExtractBusinessUserDataAuthContext(ctx)
-	if err != nil {
-		return "", err
-	}
+	// IDM auth context is set for both business and technical users by the middleware.
+	// Falls back to nil so the IDM plugin uses its configured BaseHost when absent.
+	authCtx := cmkContext.ExtractIDMAuthContext(ctx)
 	user, err := identityManager.GetUser(ctx, &identitymanagement.GetUserRequest{
 		UserID:      id,
 		AuthContext: identitymanagement.AuthContext{Data: authCtx},

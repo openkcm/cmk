@@ -344,6 +344,20 @@ func TestExtractTechnicalRole(t *testing.T) {
 	)
 }
 
+func TestIDMAuthContext(t *testing.T) {
+	t.Run("returns nil when not set", func(t *testing.T) {
+		got := cmkcontext.ExtractIDMAuthContext(context.Background())
+		assert.Nil(t, got)
+	})
+
+	t.Run("returns stored auth context", func(t *testing.T) {
+		want := map[string]string{"issuer": "https://sso.example.com", "client_id": "my-client"}
+		ctx := cmkcontext.InjectIDMAuthContext(context.Background(), want)
+		got := cmkcontext.ExtractIDMAuthContext(ctx)
+		assert.Equal(t, want, got)
+	})
+}
+
 func TestExtractUserIdentifier_TechnicalUser(t *testing.T) {
 	t.Run(
 		"returns role as identifier", func(t *testing.T) {

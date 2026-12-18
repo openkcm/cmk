@@ -11,12 +11,20 @@ import (
 	servicewrapper "github.com/openkcm/cmk/internal/pluginregistry/service/wrapper"
 )
 
-type TestKeystoreManagement struct{}
+type TestKeystoreManagement struct {
+	renewErr error
+}
 
 var _ keystoremanagement.KeystoreManagement = (*TestKeystoreManagement)(nil)
 
 func NewTestKeystoreManagement() *TestKeystoreManagement {
 	return &TestKeystoreManagement{}
+}
+
+// WithRenewError makes RenewKeystore return err.
+func (s *TestKeystoreManagement) WithRenewError(err error) *TestKeystoreManagement {
+	s.renewErr = err
+	return s
 }
 
 func (s *TestKeystoreManagement) ServiceInfo() api.Info {
@@ -72,4 +80,14 @@ func (s *TestKeystoreManagement) RemoveTrust(
 	_ *keystoremanagement.RemoveTrustRequest,
 ) (*keystoremanagement.RemoveTrustResponse, error) {
 	return &keystoremanagement.RemoveTrustResponse{}, nil
+}
+
+func (s *TestKeystoreManagement) RenewKeystore(
+	_ context.Context,
+	_ *keystoremanagement.RenewKeystoreRequest,
+) (*keystoremanagement.RenewKeystoreResponse, error) {
+	if s.renewErr != nil {
+		return nil, s.renewErr
+	}
+	return &keystoremanagement.RenewKeystoreResponse{}, nil
 }

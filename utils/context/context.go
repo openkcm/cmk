@@ -189,6 +189,21 @@ func ExtractBusinessUserDataAuthContext(ctx context.Context) (map[string]string,
 	return authContext, nil
 }
 
+// InjectIDMAuthContext stores filtered auth context fields for use by IDM plugin calls.
+// Called for both business and technical user requests so GetUserName works in both paths.
+func InjectIDMAuthContext(ctx context.Context, authContext map[string]string) context.Context {
+	return context.WithValue(ctx, constants.IDMAuthContext, authContext)
+}
+
+// ExtractIDMAuthContext returns the auth context fields stored for IDM calls.
+// Returns nil so the IDM plugin falls back to BaseHost when absent.
+func ExtractIDMAuthContext(ctx context.Context) map[string]string {
+	if v, ok := ctx.Value(constants.IDMAuthContext).(map[string]string); ok {
+		return v
+	}
+	return nil
+}
+
 // Internal User Data
 
 func InjectInternalUserData(
