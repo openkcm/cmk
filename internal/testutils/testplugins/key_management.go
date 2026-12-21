@@ -60,9 +60,12 @@ type TestKeyManagement struct {
 	KeyStore             map[string]*KeyRecord
 	IsHYOK               bool
 	IsDefault            bool
-	validRegions         map[string]bool // if non-nil, ValidateKey rejects regions not in this set
-	validNativeIDPattern *regexp.Regexp  // if non-nil, ExtractKeyRegion rejects non-matching native IDs
+	validRegions         map[string]bool
+	validNativeIDPattern *regexp.Regexp
 	importKeyMaterialErr error
+	requiredPermVersion  uint32
+	requiredPermissions  []string
+	requiredPermErr      error
 }
 
 var _ keymanagement.KeyManagement = (*TestKeyManagement)(nil)
@@ -99,6 +102,21 @@ func (s *TestKeyManagement) WithValidNativeIDPattern(pattern string) *TestKeyMan
 
 func (s *TestKeyManagement) WithImportKeyMaterialErr(err error) *TestKeyManagement {
 	s.importKeyMaterialErr = err
+	return s
+}
+
+// WithRequiredPermissions configures the version and permission list returned
+// by GetRequiredPermissions. The default (version 0, empty list) means no
+// reconciliation is ever triggered.
+func (s *TestKeyManagement) WithRequiredPermissions(version uint32, permissions []string) *TestKeyManagement {
+	s.requiredPermVersion = version
+	s.requiredPermissions = permissions
+	return s
+}
+
+// WithGetRequiredPermissionsError makes GetRequiredPermissions return err.
+func (s *TestKeyManagement) WithGetRequiredPermissionsError(err error) *TestKeyManagement {
+	s.requiredPermErr = err
 	return s
 }
 
@@ -361,6 +379,19 @@ func (s *TestKeyManagement) ExtractKeyRegion(
 		return nil, fmt.Errorf("%w: %q", ErrNativeKeyIDInvalidPattern, req.NativeKeyID)
 	}
 	return &keymanagement.ExtractKeyRegionResponse{Region: "test-region"}, nil
+}
+
+func (s *TestKeyManagement) GetRequiredPermissions(
+	_ context.Context,
+	_ *keymanagement.GetRequiredPermissionsRequest,
+) (*keymanagement.GetRequiredPermissionsResponse, error) {
+	if s.requiredPermErr != nil {
+		return nil, s.requiredPermErr
+	}
+	return &keymanagement.GetRequiredPermissionsResponse{
+		Version:     s.requiredPermVersion,
+		Permissions: s.requiredPermissions,
+	}, nil
 }
 
 func (s *TestKeyManagement) createKey(

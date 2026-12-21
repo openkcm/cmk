@@ -31,6 +31,10 @@ type KeyManagement interface {
 		req *TransformCryptoAccessDataRequest,
 	) (*TransformCryptoAccessDataResponse, error)
 	ExtractKeyRegion(ctx context.Context, req *ExtractKeyRegionRequest) (*ExtractKeyRegionResponse, error)
+	GetRequiredPermissions(
+		ctx context.Context,
+		req *GetRequiredPermissionsRequest,
+	) (*GetRequiredPermissionsResponse, error)
 }
 
 type KeyAlgorithm int32
@@ -195,4 +199,13 @@ type ExtractKeyRegionRequest struct {
 type ExtractKeyRegionResponse struct {
 	// V1 Fields
 	Region string
+}
+
+type GetRequiredPermissionsRequest struct{}
+
+type GetRequiredPermissionsResponse struct {
+	// Version is the plugin's declared permission contract version.
+	Version uint32
+	// Permissions is the complete list of IAM actions the plugin requires.
+	Permissions []string
 }

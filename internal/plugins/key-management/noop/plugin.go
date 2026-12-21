@@ -139,3 +139,10 @@ func (p *Plugin) ExtractKeyRegion(
 ) (*keymanagementv1.ExtractKeyRegionResponse, error) {
 	return &keymanagementv1.ExtractKeyRegionResponse{}, nil
 }
+
+func (p *Plugin) GetRequiredPermissions(
+	_ context.Context,
+	_ *keymanagementv1.GetRequiredPermissionsRequest,
+) (*keymanagementv1.GetRequiredPermissionsResponse, error) {
+	return &keymanagementv1.GetRequiredPermissionsResponse{}, nil
+}

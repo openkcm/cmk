@@ -104,3 +104,10 @@ func (p *Plugin) RenewKeystore(
 ) (*keystoremanagementv1.RenewKeystoreResponse, error) {
 	return &keystoremanagementv1.RenewKeystoreResponse{}, nil
 }
+
+func (p *Plugin) ReconcilePermissions(
+	_ context.Context,
+	_ *keystoremanagementv1.ReconcilePermissionsRequest,
+) (*keystoremanagementv1.ReconcilePermissionsResponse, error) {
+	return &keystoremanagementv1.ReconcilePermissionsResponse{}, nil
+}
