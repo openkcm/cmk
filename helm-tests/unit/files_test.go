@@ -35,6 +35,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/openkcm/cmk/internal/config"
+	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/db/dsn"
 	"github.com/openkcm/cmk/internal/featureflags"
 	"github.com/openkcm/cmk/internal/manager"
@@ -227,6 +228,7 @@ func TestClientDataPublicKeys(t *testing.T) {
 	for keyID, expected := range accepted {
 		clientData := &auth.ClientData{
 			Identifier:         "alice",
+			Type:               constants.ClientDataTypeUser,
 			Groups:             []string{"KeyAdmin"},
 			AuthContext:        map[string]string{"issuer": "https://idp.example.com"},
 			KeyID:              keyID,
