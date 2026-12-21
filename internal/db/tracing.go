@@ -35,7 +35,15 @@ func WrapDialectorWithTracing(
 	tracedDB, err := otelsql.Open(
 		constants.DBDriver,
 		dsn,
-		otelsql.WithSQLCommenter(false), // Do NOT include query text in spans (security)
+		otelsql.WithSQLCommenter(false),
+		otelsql.WithSpanOptions(otelsql.SpanOptions{
+			DisableQuery:         false,
+			OmitConnResetSession: true,
+			OmitConnPrepare:      true,
+			OmitConnQuery:        false,
+			OmitRows:             true,
+			OmitConnectorConnect: true,
+		}),
 	)
 	if err != nil {
 		return nil, errs.Wrap(ErrWrappingDialectorWithTracing, err)

@@ -3,11 +3,16 @@ package db_test
 import (
 	"testing"
 
+	"github.com/XSAM/otelsql"
 	"github.com/openkcm/common-sdk/pkg/commoncfg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/openkcm/cmk/internal/db"
 	"github.com/openkcm/cmk/internal/db/dialect"
@@ -195,5 +200,60 @@ func TestWrapDialectorWithTracing(t *testing.T) {
 		err = gormDB.Raw("SELECT 1").Scan(&result).Error
 		require.NoError(t, err)
 		assert.Equal(t, 1, result)
+	})
+
+	t.Run("should emit only query and exec spans with parameterized query text", func(t *testing.T) {
+		recorder := tracetest.NewSpanRecorder()
+		tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+		prev := otel.GetTracerProvider()
+		otel.SetTracerProvider(tp)
+		t.Cleanup(func() {
+			otel.SetTracerProvider(prev)
+			_ = tp.Shutdown(ctx)
+		})
+
+		wrappedDialector, err := db.WrapDialectorWithTracing(
+			ctx,
+			dialect.NewFrom(dsnStr),
+			dsnStr,
+			&commoncfg.Telemetry{Traces: commoncfg.Trace{Enabled: true}},
+		)
+		require.NoError(t, err)
+
+		gormDB, err := gorm.Open(wrappedDialector, &gorm.Config{})
+		require.NoError(t, err)
+
+		const secretValue = "do-not-leak-this-value"
+
+		err = gormDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var result string
+			if err := tx.Raw("SELECT ?::text", secretValue).Scan(&result).Error; err != nil {
+				return err
+			}
+			return tx.Exec("SELECT ?::text", secretValue).Error
+		})
+		require.NoError(t, err)
+
+		spans := recorder.Ended()
+		require.NotEmpty(t, spans)
+
+		allowed := map[string]bool{
+			string(otelsql.MethodConnQuery): true,
+			string(otelsql.MethodStmtQuery): true,
+			string(otelsql.MethodConnExec):  true,
+			string(otelsql.MethodStmtExec):  true,
+		}
+		for _, span := range spans {
+			assert.True(t, allowed[span.Name()], "unexpected span %q", span.Name())
+			var queryText string
+			for _, attr := range span.Attributes() {
+				if attr.Key == "db.query.text" {
+					queryText = attr.Value.AsString()
+				}
+			}
+			assert.NotEmpty(t, queryText)
+			assert.Contains(t, queryText, "$1")
+			assert.NotContains(t, queryText, secretValue)
+		}
 	})
 }
