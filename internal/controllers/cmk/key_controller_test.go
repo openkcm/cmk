@@ -78,6 +78,8 @@ func startAPIKeys(t *testing.T) (*multitenancy.DB, cmkapi.ServeMux, string, *tes
 }
 
 func TestKeyControllerGetKeys(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, _ := startAPIKeys(t)
 	nativeID := "arn:aws:kms:us-west-2:111122223333:alias/<alias-name>"
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -186,6 +188,8 @@ func TestKeyControllerGetKeys(t *testing.T) {
 }
 
 func TestKeyControllerGetKeysPagination(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, _ := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -319,6 +323,8 @@ func TestKeyControllerGetKeysPagination(t *testing.T) {
 }
 
 func TestKeyControllerPostKeys(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, _ := startAPIKeys(t)
 	r := sql.NewRepository(db)
 
@@ -555,6 +561,8 @@ func TestKeyControllerPostKeys(t *testing.T) {
 }
 
 func TestKeyControllerPostKeysBYOKPendingCreation(t *testing.T) {
+	t.Parallel()
+
 	// When no DEFAULT_KEYSTORE tenant config exists, BYOK key creation is deferred:
 	// the key is persisted in PENDING_CREATION state and the async sync worker completes
 	// provisioning once the keystore pool is filled. This replaces the old synchronous
@@ -608,6 +616,8 @@ func TestKeyControllerPostKeysBYOKPendingCreation(t *testing.T) {
 }
 
 func TestKeyControllerPostKeysInvalidKeyAttribute(t *testing.T) {
+	t.Parallel()
+
 	db, tenants, dbCfg := testutils.NewTestDB(t, testutils.TestDBConfig{
 		CreateDatabase: true,
 	})
@@ -672,6 +682,8 @@ func TestKeyControllerPostKeysInvalidKeyAttribute(t *testing.T) {
 }
 
 func TestKeyControllerGetKeysKeyID(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, _ := startAPIKeys(t)
 	r := sql.NewRepository(db)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -760,6 +772,8 @@ func TestKeyControllerGetKeysKeyID(t *testing.T) {
 }
 
 func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, provider := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -983,6 +997,8 @@ func TestKeyControllerDeleteKeysKeyID(t *testing.T) {
 }
 
 func TestKeyControllerUpdateKey(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, provider := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -1352,6 +1368,8 @@ func TestKeyControllerUpdateKey(t *testing.T) {
 }
 
 func TestKeyControllerGetImportParams(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, _ := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -1502,6 +1520,8 @@ func TestKeyControllerGetImportParams(t *testing.T) {
 }
 
 func TestKeyControllerImportKeyMaterial(t *testing.T) {
+	t.Parallel()
+
 	db, sv, tenant, keyStorage, provider := startAPIKeys(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
@@ -1792,6 +1812,8 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 }
 
 func TestKeyControllerPostKeys_KeyLimitExceeded(t *testing.T) {
+	t.Parallel()
+
 	db, tenants, dbCfg := testutils.NewTestDB(t, testutils.TestDBConfig{
 		CreateDatabase: true,
 	})

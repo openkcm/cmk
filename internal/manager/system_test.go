@@ -116,6 +116,8 @@ func registerSystem(
 }
 
 func TestNewSystemManager(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should create system manager", func(t *testing.T) {
 		m, _, _ := SetupSystemManager(t, nil)
 
@@ -124,6 +126,8 @@ func TestNewSystemManager(t *testing.T) {
 }
 
 func TestGetAllSystems(t *testing.T) {
+	t.Parallel()
+
 	groupID := uuid.NewString()
 
 	m, db, tenant := SetupSystemManager(t, nil)
@@ -233,6 +237,8 @@ func TestGetAllSystems(t *testing.T) {
 }
 
 func TestGetAllSystemsFiltered(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group"})
@@ -309,6 +315,8 @@ func TestGetAllSystemsFiltered(t *testing.T) {
 }
 
 func TestGetAllSystemsOrderByIdentifier(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group"})
@@ -412,6 +420,8 @@ func TestGetAllSystemsOrderByIdentifier(t *testing.T) {
 }
 
 func TestGetSystemByID(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group2"})
@@ -475,6 +485,8 @@ func TestGetSystemByID(t *testing.T) {
 }
 
 func TestGetRecoveryAction(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	r := sql.NewRepository(db)
@@ -540,6 +552,8 @@ func TestGetRecoveryAction(t *testing.T) {
 }
 
 func TestGetRecoveryActionAuthorisation(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	r := sql.NewRepository(db)
 
@@ -787,6 +801,8 @@ func TestGetRecoveryActionAuthorisation(t *testing.T) {
 }
 
 func TestSendRecoveryAction(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group4"})
@@ -993,6 +1009,8 @@ func TestSendRecoveryAction(t *testing.T) {
 }
 
 func TestSelectEvent(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group"})
@@ -1058,6 +1076,8 @@ func TestSelectEvent(t *testing.T) {
 }
 
 func TestLinkSystemAction(t *testing.T) {
+	t.Parallel()
+
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{"test-group"})
@@ -1283,6 +1303,8 @@ func TestLinkSystemAction(t *testing.T) {
 }
 
 func TestUnlinkSystemAction(t *testing.T) {
+	t.Parallel()
+
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
 	_, grpcClient := testutils.NewGRPCSuite(
@@ -1401,6 +1423,8 @@ func TestUnlinkSystemAction(t *testing.T) {
 }
 
 func TestRefreshSystems(t *testing.T) {
+	t.Parallel()
+
 	logger := testutils.SetupLoggerWithBuffer()
 	systemService := systems.NewFakeService(logger)
 	_, grpcClient := testutils.NewGRPCSuite(
@@ -1600,6 +1624,8 @@ func TestRefreshSystems(t *testing.T) {
 }
 
 func TestGetFilters(t *testing.T) {
+	t.Parallel()
+
 	groupID := uuid.NewString()
 	m, db, tenant := SetupSystemManager(t, nil)
 	ctx := testutils.CreateCtxWithTenant(tenant)

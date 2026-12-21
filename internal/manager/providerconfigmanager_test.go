@@ -63,6 +63,8 @@ func TestGetPluginAlgorithm(t *testing.T) {
 }
 
 func TestCreateKeystore(t *testing.T) {
+	t.Parallel()
+
 	m, _, _ := SetupProviderManager(t)
 	provider, ks, err := m.CreateKeystore(t.Context())
 
@@ -77,6 +79,8 @@ func TestCreateKeystore(t *testing.T) {
 }
 
 func TestFillKeystorePool(t *testing.T) {
+	t.Parallel()
+
 	m, tenant, db := SetupProviderManager(t)
 	r := sql.NewRepository(db)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -94,6 +98,8 @@ func TestFillKeystorePool(t *testing.T) {
 }
 
 func TestGetOrInitProvider(t *testing.T) {
+	t.Parallel()
+
 	m, tenant, db := SetupProviderManager(t)
 	r := sql.NewRepository(db)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
@@ -238,6 +244,8 @@ func TestGetOrInitProvider_HYOKAuthType(t *testing.T) {
 }
 
 func TestGetOrInitProvider_ExpiredEntryIsReinitialized(t *testing.T) {
+	t.Parallel()
+
 	svcRegistry := testutils.NewTestPlugins()
 	cfg := &config.Config{}
 
