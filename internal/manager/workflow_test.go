@@ -189,50 +189,52 @@ func TestWorkflowManager_CheckWorkflow(t *testing.T) {
 		assert.Equal(t, manager.ErrOngoingWorkflowExist, status.ErrDetails)
 	})
 
-	t.Run("Should be invalid and cant create on system connect with invalid key state", func(t *testing.T) {
-		groupIAM := uuid.NewString()
-		ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{groupIAM})
-		key := testutils.NewKey(func(k *model.Key) {
-			k.State = cmkapi.KeyStateFORBIDDEN
-		})
+	for _, action := range []model.WorkflowActionType{model.WorkflowActionTypeLink, model.WorkflowActionTypeUnlink} {
+		t.Run("Should be invalid and cant create on system "+string(action)+" with invalid key state", func(t *testing.T) {
+			groupIAM := uuid.NewString()
+			ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "test-user", []string{groupIAM})
+			key := testutils.NewKey(func(k *model.Key) {
+				k.State = cmkapi.KeyStateFORBIDDEN
+			})
 
-		testGroup := testutils.NewGroup(
-			func(g *model.Group) {
-				g.IAMIdentifier = groupIAM
-			},
-		)
-
-		keyConfig := testutils.NewKeyConfig(func(kc *model.KeyConfiguration) {
-			kc.PrimaryKeyID = new(key.ID)
-			kc.AdminGroup = *testGroup
-			kc.AdminGroupID = testGroup.ID
-		})
-		system := testutils.NewSystem(func(s *model.System) {
-			s.KeyConfigurationID = new(keyConfig.ID)
-		})
-		testutils.CreateTestEntities(ctx, t, r, key, testGroup, keyConfig, system)
-
-		wf, err := createTestWorkflow(
-			ctx, r, testutils.NewWorkflow(
-				func(w *model.Workflow) {
-					w.State = model.WorkflowStateInitial
-					w.ActionType = model.WorkflowActionTypeLink
-					w.ArtifactID = system.ID
-					w.ArtifactType = model.WorkflowArtifactTypeSystem
-					w.Parameters = keyConfig.ID.String()
+			testGroup := testutils.NewGroup(
+				func(g *model.Group) {
+					g.IAMIdentifier = groupIAM
 				},
-			),
-		)
-		assert.NoError(t, err)
+			)
 
-		status, err := m.CheckWorkflow(ctx, wf)
-		assert.True(t, status.Enabled)
-		assert.False(t, status.Exists)
-		assert.False(t, status.Valid)
-		assert.False(t, status.CanCreate)
-		assert.Equal(t, manager.ErrConnectSystemNoPrimaryKey, status.ErrDetails)
-		assert.NoError(t, err)
-	})
+			keyConfig := testutils.NewKeyConfig(func(kc *model.KeyConfiguration) {
+				kc.PrimaryKeyID = new(key.ID)
+				kc.AdminGroup = *testGroup
+				kc.AdminGroupID = testGroup.ID
+			})
+			system := testutils.NewSystem(func(s *model.System) {
+				s.KeyConfigurationID = new(keyConfig.ID)
+			})
+			testutils.CreateTestEntities(ctx, t, r, key, testGroup, keyConfig, system)
+
+			wf, err := createTestWorkflow(
+				ctx, r, testutils.NewWorkflow(
+					func(w *model.Workflow) {
+						w.State = model.WorkflowStateInitial
+						w.ActionType = action
+						w.ArtifactID = system.ID
+						w.ArtifactType = model.WorkflowArtifactTypeSystem
+						w.Parameters = keyConfig.ID.String()
+					},
+				),
+			)
+			assert.NoError(t, err)
+
+			status, err := m.CheckWorkflow(ctx, wf)
+			assert.True(t, status.Enabled)
+			assert.False(t, status.Exists)
+			assert.False(t, status.Valid)
+			assert.False(t, status.CanCreate)
+			assert.Equal(t, manager.ErrSystemActionNoPrimaryKey, status.ErrDetails)
+			assert.NoError(t, err)
+		})
+	}
 
 	t.Run("Should be invalid and cant create on system connect without pkey", func(t *testing.T) {
 		groupIAM := uuid.NewString()
@@ -269,7 +271,7 @@ func TestWorkflowManager_CheckWorkflow(t *testing.T) {
 		assert.False(t, status.Exists)
 		assert.False(t, status.Valid)
 		assert.False(t, status.CanCreate)
-		assert.Equal(t, manager.ErrConnectSystemNoPrimaryKey, status.ErrDetails)
+		assert.Equal(t, manager.ErrSystemActionNoPrimaryKey, status.ErrDetails)
 		assert.NoError(t, err)
 	})
 

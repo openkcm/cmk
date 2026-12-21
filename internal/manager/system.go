@@ -302,6 +302,14 @@ func (m *SystemManager) GetRecoveryActions(
 		}, err
 	}
 
+	err = m.validateSystemActionKeys(ctx, system.KeyConfigurationID, system.TargetKeyConfigurationID)
+	if err != nil {
+		if errors.Is(err, ErrKeyIsNotEnabled) {
+			return cmkapi.SystemRecoveryAction{}, nil
+		}
+		return cmkapi.SystemRecoveryAction{}, err
+	}
+
 	// Determine retry and cancel permissions based on event type
 	canRetry, canCancel := m.determineRecoveryPermissions(ctx, lastEvent)
 
@@ -322,6 +330,11 @@ func (m *SystemManager) SendRecoveryActions(
 	}
 
 	_, err = m.user.HasSystemAccess(ctx, authz.APIActionSystemModifyLink, system)
+	if err != nil {
+		return err
+	}
+
+	err = m.validateSystemActionKeys(ctx, system.KeyConfigurationID, system.TargetKeyConfigurationID)
 	if err != nil {
 		return err
 	}
@@ -376,7 +389,7 @@ func (m *SystemManager) LinkSystemAction(
 				return errs.Wrap(ErrGettingKeyConfigByID, err)
 			}
 
-			_, err = m.KeyConfigManager.CanConnectSystems(ctx, keyConfig)
+			_, err = m.KeyConfigManager.CanPerformSystemActions(ctx, keyConfig)
 			if err != nil {
 				return err
 			}
@@ -510,6 +523,26 @@ func (m *SystemManager) UnmapSystemFromRegistry(ctx context.Context, system *mod
 	})
 
 	return err
+}
+
+func (m *SystemManager) validateSystemActionKeys(ctx context.Context, keyConfigIDs ...*uuid.UUID) error {
+	for _, keyConfigID := range keyConfigIDs {
+		if !ptr.IsNotNilUUID(keyConfigID) {
+			continue
+		}
+		keyConfig := &model.KeyConfiguration{ID: *keyConfigID}
+		_, err := m.repo.First(ctx, keyConfig, *repo.NewQuery())
+		if err != nil {
+			return errs.Wrap(ErrGettingKeyConfigByID, err)
+		}
+		if ptr.IsNotNilUUID(keyConfig.PrimaryKeyID) {
+			_, err = m.KeyConfigManager.CanPerformSystemActions(ctx, keyConfig)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *SystemManager) cancelSystemAction(ctx context.Context, systemID uuid.UUID) error {
@@ -821,6 +854,11 @@ func (m *SystemManager) sendSystemUnlinkEvent(
 
 	if !ptr.IsNotNilUUID(keyConfig.PrimaryKeyID) {
 		return ErrUnlinkSystemNoPrimaryKey
+	}
+
+	_, err := m.KeyConfigManager.CanPerformSystemActions(ctx, keyConfig)
+	if err != nil {
+		return err
 	}
 
 	if trigger == constants.SystemActionDecommission {

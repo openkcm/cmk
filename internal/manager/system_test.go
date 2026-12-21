@@ -551,6 +551,106 @@ func TestGetRecoveryAction(t *testing.T) {
 	})
 }
 
+func TestRecoveryActionsKeyValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	m, db, tenant := SetupSystemManager(t, nil)
+	ctx := testutils.CreateCtxWithTenant(tenant)
+	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, "key-admin", []string{"key-admin-group"})
+	r := sql.NewRepository(db)
+	group := testutils.NewGroup(func(g *model.Group) {
+		g.IAMIdentifier = "key-admin-group"
+	})
+	keyConfig := testutils.NewKeyConfig(func(kc *model.KeyConfiguration) {
+		kc.AdminGroupID = group.ID
+		kc.AdminGroup = *group
+	})
+	key := testutils.NewKey(func(k *model.Key) {
+		k.KeyConfigurationID = keyConfig.ID
+		k.State = cmkapi.KeyStateDISABLED
+	})
+	keyConfig.PrimaryKeyID = &key.ID
+	testutils.CreateTestEntities(ctx, t, r, group, key, keyConfig)
+
+	t.Run("Should error when the source key configuration is not found", func(t *testing.T) {
+		sys := testutils.NewSystem(func(s *model.System) {
+			s.Status = cmkapi.SystemStatusFAILED
+			s.KeyConfigurationID = new(uuid.New())
+		})
+		testutils.CreateTestEntities(ctx, t, r, sys, &model.Event{
+			Identifier: sys.ID.String(),
+			Type:       eventprocessor.JobTypeSystemUnlink.String(),
+			Data:       json.RawMessage("{}"),
+		})
+
+		res, err := m.GetRecoveryActions(ctx, sys.ID)
+		assert.ErrorIs(t, err, manager.ErrGettingKeyConfigByID)
+		assert.ErrorIs(t, err, repo.ErrNotFound)
+		assert.False(t, res.CanRetry)
+		assert.False(t, res.CanCancel)
+	})
+
+	t.Run("Should error when the target key configuration is not found", func(t *testing.T) {
+		sys := testutils.NewSystem(func(s *model.System) {
+			s.Status = cmkapi.SystemStatusFAILED
+			s.TargetKeyConfigurationID = new(uuid.New())
+		})
+		testutils.CreateTestEntities(ctx, t, r, sys, &model.Event{
+			Identifier: sys.ID.String(),
+			Type:       eventprocessor.JobTypeSystemUnlink.String(),
+			Data:       json.RawMessage("{}"),
+		})
+
+		res, err := m.GetRecoveryActions(ctx, sys.ID)
+		assert.ErrorIs(t, err, manager.ErrGettingKeyConfigByID)
+		assert.ErrorIs(t, err, repo.ErrNotFound)
+		assert.False(t, res.CanRetry)
+		assert.False(t, res.CanCancel)
+	})
+
+	t.Run("Should block recovery actions when the source primary key is disabled", func(t *testing.T) {
+		sys := testutils.NewSystem(func(s *model.System) {
+			s.Status = cmkapi.SystemStatusFAILED
+			s.KeyConfigurationID = &keyConfig.ID
+		})
+		testutils.CreateTestEntities(ctx, t, r, sys, &model.Event{
+			Identifier: sys.ID.String(),
+			Type:       eventprocessor.JobTypeSystemUnlink.String(),
+			Data:       json.RawMessage("{}"),
+		})
+
+		res, err := m.GetRecoveryActions(ctx, sys.ID)
+		assert.NoError(t, err)
+		assert.False(t, res.CanRetry)
+		assert.False(t, res.CanCancel)
+		err = m.SendRecoveryActions(ctx, sys.ID, cmkapi.SystemRecoveryActionBodyActionRETRY)
+		assert.ErrorIs(t, err, manager.ErrKeyIsNotEnabled)
+		err = m.SendRecoveryActions(ctx, sys.ID, cmkapi.SystemRecoveryActionBodyActionCANCEL)
+		assert.ErrorIs(t, err, manager.ErrKeyIsNotEnabled)
+	})
+
+	t.Run("Should block recovery actions when the target primary key is disabled", func(t *testing.T) {
+		sys := testutils.NewSystem(func(s *model.System) {
+			s.Status = cmkapi.SystemStatusFAILED
+			s.TargetKeyConfigurationID = &keyConfig.ID
+		})
+		testutils.CreateTestEntities(ctx, t, r, sys, &model.Event{
+			Identifier: sys.ID.String(),
+			Type:       eventprocessor.JobTypeSystemUnlink.String(),
+			Data:       json.RawMessage("{}"),
+		})
+
+		res, err := m.GetRecoveryActions(ctx, sys.ID)
+		assert.NoError(t, err)
+		assert.False(t, res.CanRetry)
+		assert.False(t, res.CanCancel)
+		err = m.SendRecoveryActions(ctx, sys.ID, cmkapi.SystemRecoveryActionBodyActionRETRY)
+		assert.ErrorIs(t, err, manager.ErrKeyIsNotEnabled)
+		err = m.SendRecoveryActions(ctx, sys.ID, cmkapi.SystemRecoveryActionBodyActionCANCEL)
+		assert.ErrorIs(t, err, manager.ErrKeyIsNotEnabled)
+	})
+}
+
 func TestGetRecoveryActionAuthorisation(t *testing.T) {
 	t.Parallel()
 
@@ -604,6 +704,8 @@ func TestGetRecoveryActionAuthorisation(t *testing.T) {
 	t.Run("SYSTEM_UNLINK: admin can retry and cancel", func(t *testing.T) {
 		sys := testutils.NewSystem(func(s *model.System) {
 			s.Status = cmkapi.SystemStatusFAILED
+			s.KeyConfigurationID = &keyConfig1.ID
+			s.TargetKeyConfigurationID = &keyConfig2.ID
 		})
 
 		jobData := eventprocessor.SystemActionJobData{
@@ -824,14 +926,18 @@ func TestSendRecoveryAction(t *testing.T) {
 	})
 
 	t.Run("Should cancel action", func(t *testing.T) {
+		key := testutils.NewKey(func(_ *model.Key) {})
+		keyConfig := testutils.NewKeyConfig(func(kc *model.KeyConfiguration) {
+			kc.PrimaryKeyID = &key.ID
+		})
 		sys := testutils.NewSystem(
 			func(s *model.System) {
 				s.Status = cmkapi.SystemStatusFAILED
-				s.TargetKeyConfigurationID = new(uuid.New())
+				s.TargetKeyConfigurationID = &keyConfig.ID
 			},
 		)
 		testutils.CreateTestEntities(
-			ctx, t, r, sys, &model.Event{
+			ctx, t, r, key, keyConfig, sys, &model.Event{
 				Identifier:         sys.ID.String(),
 				PreviousItemStatus: string(cmkapi.SystemStatusCONNECTED),
 				Data:               json.RawMessage("{}"),
@@ -1297,7 +1403,11 @@ func TestLinkSystemAction(t *testing.T) {
 				},
 			)
 
-			assert.ErrorIs(t, err, manager.ErrConnectSystemNoPrimaryKey)
+			if keyConfig.PrimaryKeyID == nil {
+				assert.ErrorIs(t, err, manager.ErrSystemActionNoPrimaryKey)
+			} else {
+				assert.ErrorIs(t, err, manager.ErrKeyIsNotEnabled)
+			}
 		})
 	}
 }

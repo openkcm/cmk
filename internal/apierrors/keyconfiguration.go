@@ -93,7 +93,7 @@ var keyConfiguration = []errs.ExposedErrors[*APIError]{
 		},
 	},
 	{
-		InternalErrorChain: []error{manager.ErrDeleteKeyConfiguration, manager.ErrConnectSystemNoPrimaryKey},
+		InternalErrorChain: []error{manager.ErrDeleteKeyConfiguration, manager.ErrSystemActionNoPrimaryKey},
 		ExposedError: &APIError{
 			Code:    "DELETE_KEY_CONFIGURATION_WITH_SYSTEMS",
 			Message: "cannot delete key configuration with connected systems",

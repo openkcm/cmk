@@ -140,6 +140,7 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 					Actions: []RepoAction{
 						RepoActionCount,
 						RepoActionList,
+						RepoActionFirst,
 						RepoActionUpdate,
 					},
 				},

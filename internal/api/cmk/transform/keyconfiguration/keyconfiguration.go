@@ -93,7 +93,7 @@ func ToAPI(
 		apiConfig.Metadata.CreatorName = &name
 	}
 
-	canConnectSystem, err := kManager.CanConnectSystems(ctx, k)
+	canConnectSystem, err := kManager.CanPerformSystemActions(ctx, k)
 	if errors.Is(err, manager.ErrGettingKeyByID) {
 		return nil, err
 	}

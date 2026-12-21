@@ -102,7 +102,7 @@ var system = []errs.ExposedErrors[*APIError]{
 		},
 	},
 	{
-		InternalErrorChain: []error{manager.ErrConnectSystemNoPrimaryKey},
+		InternalErrorChain: []error{manager.ErrSystemActionNoPrimaryKey},
 		ExposedError: &APIError{
 			Code:    "INVALID_TARGET_STATE",
 			Message: "system cannot be added to a key configuration without an enabled primary key",
@@ -131,6 +131,14 @@ var system = []errs.ExposedErrors[*APIError]{
 			Code:    "GET_SYSTEM",
 			Message: "failed to get system",
 			Status:  http.StatusInternalServerError,
+		},
+	},
+	{
+		InternalErrorChain: []error{manager.ErrUpdateSystem, manager.ErrKeyIsNotEnabled},
+		ExposedError: &APIError{
+			Code:    "KEY_IS_NOT_ENABLED",
+			Message: "key is not enabled",
+			Status:  http.StatusConflict,
 		},
 	},
 	{

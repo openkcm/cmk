@@ -1474,7 +1474,7 @@ func SetupKeyConfigManagerWithLimit(t *testing.T, systemLimit int) (*manager.Key
 	return m, db, tenants[0]
 }
 
-func TestCanConnectSystemsLimit(t *testing.T) {
+func TestCanPerformSystemActionsLimit(t *testing.T) {
 	t.Parallel()
 
 	makeKeyConfigWithEnabledKey := func(t *testing.T, ctx context.Context, r *sql.ResourceRepository) *model.KeyConfiguration {

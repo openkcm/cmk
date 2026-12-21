@@ -354,7 +354,7 @@ func TestWorkflowControllerCheckWorkflow(t *testing.T) {
 		assert.False(t, *res.Valid)
 		assert.False(t, *res.CanCreate)
 		assert.True(t, *res.Required)
-		assert.Equal(t, manager.ErrConnectSystemNoPrimaryKey.Error(), *res.Details)
+		assert.Equal(t, manager.ErrSystemActionNoPrimaryKey.Error(), *res.Details)
 	})
 
 	t.Run("Should 200 with insufficient approvers error", func(t *testing.T) {

@@ -46,7 +46,7 @@ type KeyConfigurationAPI interface {
 		patchKeyConfig cmkapi.KeyConfigurationPatch,
 	) (*model.KeyConfiguration, error)
 	GetClientCertificates(ctx context.Context) (model.ClientCertificates, error)
-	CanConnectSystems(ctx context.Context, keyConfig *model.KeyConfiguration) (bool, error)
+	CanPerformSystemActions(ctx context.Context, keyConfig *model.KeyConfiguration) (bool, error)
 }
 
 type KeyConfigManager struct {
@@ -94,13 +94,13 @@ func NewKeyConfigManager(
 	}
 }
 
-func (m *KeyConfigManager) CanConnectSystems(
+func (m *KeyConfigManager) CanPerformSystemActions(
 	ctx context.Context,
 	keyConfig *model.KeyConfiguration,
 ) (bool, error) {
 	// Check if primary key exists
 	if !ptr.IsNotNilUUID(keyConfig.PrimaryKeyID) {
-		return false, ErrConnectSystemNoPrimaryKey
+		return false, ErrSystemActionNoPrimaryKey
 	}
 
 	pKey := &model.Key{ID: *keyConfig.PrimaryKeyID}
@@ -112,7 +112,7 @@ func (m *KeyConfigManager) CanConnectSystems(
 	// Pre-check System key state.
 	// Should fail if the key is not enabled
 	if pKey.State != cmkapi.KeyStateENABLED {
-		return false, ErrConnectSystemNoPrimaryKey
+		return false, ErrKeyIsNotEnabled
 	}
 
 	return true, nil

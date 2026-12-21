@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/openkcm/common-sdk/pkg/auth"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
 	systemgrpc "github.com/openkcm/api-sdk/proto/kms/api/cmk/registry/system/v1"
@@ -1408,4 +1409,29 @@ func TestUnlinkSystemAction(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should reject disconnect when the primary key is disabled", func(t *testing.T) {
+		key.State = cmkapi.KeyStateDISABLED
+		_, err := r.Patch(ctx, key, *repo.NewQuery().Update(repo.StateField))
+		require.NoError(t, err)
+		sys := testutils.NewSystem(func(s *model.System) {
+			s.KeyConfigurationID = &keyConfig.ID
+			s.Status = cmkapi.SystemStatusCONNECTED
+		})
+		testutils.CreateTestEntities(ctx, t, r, sys)
+
+		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+			Method:   http.MethodDelete,
+			Endpoint: fmt.Sprintf("/systems/%s/link", sys.ID),
+			Tenant:   tenant,
+			Headers:  headers,
+		})
+		assert.Equal(t, http.StatusConflict, w.Code)
+		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
+		assert.Equal(t, "KEY_IS_NOT_ENABLED", response.Error.Code)
+		_, err = r.First(ctx, sys, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Equal(t, cmkapi.SystemStatusCONNECTED, sys.Status)
+		assert.Equal(t, &keyConfig.ID, sys.KeyConfigurationID)
+	})
 }

@@ -49,7 +49,7 @@ func (m *mockKeyConfigManager) GetClientCertificates(_ context.Context) (model.C
 	return model.ClientCertificates{}, nil
 }
 
-func (m *mockKeyConfigManager) CanConnectSystems(_ context.Context, keyConfig *model.KeyConfiguration) (bool, error) {
+func (m *mockKeyConfigManager) CanPerformSystemActions(_ context.Context, keyConfig *model.KeyConfiguration) (bool, error) {
 	return keyConfig.PrimaryKeyID != nil, nil
 }
 

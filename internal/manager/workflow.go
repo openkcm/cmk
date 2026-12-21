@@ -965,7 +965,7 @@ func (w *WorkflowManager) checkInitiatorIneligible(
 func isInvalidAction(err error) bool {
 	return errs.IsAnyError(
 		err,
-		ErrConnectSystemNoPrimaryKey,
+		ErrSystemActionNoPrimaryKey,
 		ErrNotAllSystemsConnected,
 		ErrAlreadyPrimaryKey,
 		ErrUpdateNonBYOKKeyStatus,
@@ -1103,10 +1103,10 @@ func (w *WorkflowManager) validateWorkflow(
 	ctx context.Context, workflow *model.Workflow, keyConfigs []*model.KeyConfiguration,
 ) (bool, error) {
 	switch {
-	case w.isSystemConnect(workflow):
+	case w.isSystemAction(workflow):
 		for _, kc := range keyConfigs {
 			if !ptr.IsNotNilUUID(kc.PrimaryKeyID) {
-				return false, ErrConnectSystemNoPrimaryKey
+				return false, ErrSystemActionNoPrimaryKey
 			}
 
 			key := &model.Key{ID: *kc.PrimaryKeyID}
@@ -1116,7 +1116,7 @@ func (w *WorkflowManager) validateWorkflow(
 			}
 
 			if key.State != cmkapi.KeyStateENABLED {
-				return false, ErrConnectSystemNoPrimaryKey
+				return false, ErrSystemActionNoPrimaryKey
 			}
 		}
 	case w.isPrimaryKeySwitch(workflow):
@@ -1194,9 +1194,10 @@ func (w *WorkflowManager) isPrimaryKeySwitch(workflow *model.Workflow) bool {
 		workflow.ActionType == model.WorkflowActionTypeUpdatePrimary
 }
 
-func (w *WorkflowManager) isSystemConnect(workflow *model.Workflow) bool {
+func (w *WorkflowManager) isSystemAction(workflow *model.Workflow) bool {
 	return workflow.ArtifactType == model.WorkflowArtifactTypeSystem &&
-		(workflow.ActionType == model.WorkflowActionTypeLink || workflow.ActionType == model.WorkflowActionTypeSwitch)
+		(workflow.ActionType == model.WorkflowActionTypeLink || workflow.ActionType == model.WorkflowActionTypeSwitch ||
+			workflow.ActionType == model.WorkflowActionTypeUnlink)
 }
 
 // getWorkflows retrieves workflows based on the provided query,
