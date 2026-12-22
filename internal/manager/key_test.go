@@ -3272,6 +3272,57 @@ func TestUpdateKeyPendingRegistrationGuard(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, newName, result.Name)
 	})
+
+	t.Run("management role update allowed on HYOK + PENDING_REGISTRATION", func(t *testing.T) {
+		key := createTestHYOKKeyDirect(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGREGISTRATION)
+
+		_, err := km.UpdateKey(ctx, key.ID, cmkapi.KeyPatch{
+			AccessDetails: &cmkapi.KeyAccessDetails{
+				Management: &cmkapi.KeyAccessDetailsRegion{
+					AdditionalProperties: map[string]any{
+						"AccountID": testutils.ValidKeystoreAccountInfo["AccountID"],
+						"UserID":    testutils.ValidKeystoreAccountInfo["UserID"],
+					},
+				},
+			},
+		})
+
+		require.NoError(t, err)
+	})
+
+	t.Run("management role update blocked on HYOK + ENABLED", func(t *testing.T) {
+		key := createTestHYOKKeyDirect(t, r, ctx, keyConfig.ID, cmkapi.KeyStateENABLED)
+
+		_, err := km.UpdateKey(ctx, key.ID, cmkapi.KeyPatch{
+			AccessDetails: &cmkapi.KeyAccessDetails{
+				Management: &cmkapi.KeyAccessDetailsRegion{
+					AdditionalProperties: map[string]any{"AccountID": "new-account"},
+				},
+			},
+		})
+
+		assert.ErrorIs(t, err, manager.ErrManagementDetailsUpdate)
+	})
+
+	t.Run("crypto role update allowed on HYOK + PENDING_REGISTRATION", func(t *testing.T) {
+		key := createTestHYOKKeyDirect(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGREGISTRATION)
+
+		result, err := km.UpdateKey(ctx, key.ID, cmkapi.KeyPatch{
+			AccessDetails: &cmkapi.KeyAccessDetails{
+				Crypto: &map[string]cmkapi.KeyAccessDetailsRegion{
+					"crypto-1": {
+						AdditionalProperties: map[string]any{"someKey": "updatedValue"},
+					},
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		cryptoData := result.GetCryptoAccessData()
+		val, ok := cryptoData["crypto-1"].Get("someKey")
+		assert.True(t, ok)
+		assert.Equal(t, "updatedValue", val)
+	})
 }
 
 func TestSyncPendingRegistrationKey(t *testing.T) {
