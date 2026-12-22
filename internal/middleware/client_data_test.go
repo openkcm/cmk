@@ -490,7 +490,7 @@ func TestBusinessUserDataMiddleware_TechnicalUser(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Result().StatusCode)
 		assert.Equal(t, string(constants.TechnicalUser), capturedUserType)
-		assert.Equal(t, constants.TechnicalRole("service-client"), capturedRole)
+		assert.Equal(t, constants.TechnicalUserRole, capturedRole)
 	})
 
 	t.Run("technical_user_stores_filtered_idm_auth_context", func(t *testing.T) {

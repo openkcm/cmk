@@ -110,7 +110,7 @@ func prepareContext( //nolint:cyclop
 
 	switch businessUserData.Type {
 	case constants.ClientDataTypeTechnicalUser:
-		ctx, err := cmkcontext.InjectTechnicalUserData(r.Context(), constants.TechnicalRole(businessUserData.Identifier))
+		ctx, err := cmkcontext.InjectTechnicalUserData(r.Context(), constants.TechnicalUserRole)
 		if err != nil {
 			return ctx, err
 		}
