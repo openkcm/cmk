@@ -1059,6 +1059,10 @@ func isPendingKeyState(key *model.Key) bool {
 	return key.State == cmkapi.KeyStatePENDINGCREATION || key.State == cmkapi.KeyStatePENDINGREGISTRATION
 }
 
+func isHYOKPendingRegistration(key *model.Key) bool {
+	return key.KeyType == cmkapi.KeyTypeHYOK && key.State == cmkapi.KeyStatePENDINGREGISTRATION
+}
+
 //nolint:cyclop,funlen
 func (km *KeyManager) handleCryptoDetailsUpdate(
 	ctx context.Context,
@@ -1076,7 +1080,7 @@ func (km *KeyManager) handleCryptoDetailsUpdate(
 		return err
 	}
 
-	if keyPatch.AccessDetails.Management != nil && !isPendingKeyState(key) {
+	if keyPatch.AccessDetails.Management != nil && !isHYOKPendingRegistration(key) {
 		return ErrManagementDetailsUpdate
 	}
 
