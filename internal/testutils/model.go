@@ -198,6 +198,7 @@ func NewKeystore(m func(*model.Keystore)) *model.Keystore {
 		return model.Keystore{
 			ID:       uuid.New(),
 			Provider: "AWS",
+			Status:   model.KeystoreStatusReady,
 			Config:   ksBytes,
 		}
 	})
