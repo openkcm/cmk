@@ -749,7 +749,11 @@ func (w *WorkflowManager) HandleTerminalWorkflow(ctx context.Context, workflow *
 			ID:            workflow.ArtifactID,
 			UnderWorkflow: false,
 		}
-		_, err := w.repo.Patch(ctx, system, *repo.NewQuery().Update(repo.UnderWorkflowField))
+		if workflow.State != model.WorkflowStateSuccessful &&
+			(workflow.ActionType == model.WorkflowActionTypeLink || workflow.ActionType == model.WorkflowActionTypeSwitch) {
+			system.TargetKeyConfigurationID = nil
+		}
+		_, err := w.repo.Patch(ctx, system, *repo.NewQuery().Update(repo.TargetKeyConfigIDField, repo.UnderWorkflowField))
 		if err != nil {
 			return err
 		}
@@ -836,6 +840,13 @@ func (w *WorkflowManager) handleNewWorkflow(ctx context.Context, workflow *model
 		system := &model.System{
 			ID:            workflow.ArtifactID,
 			UnderWorkflow: true,
+		}
+		if workflow.ActionType == model.WorkflowActionTypeLink || workflow.ActionType == model.WorkflowActionTypeSwitch {
+			keyConfigID, err := uuid.Parse(workflow.Parameters)
+			if err != nil {
+				return err
+			}
+			system.TargetKeyConfigurationID = &keyConfigID
 		}
 		_, err := w.repo.Patch(ctx, system, *repo.NewQuery())
 		if err != nil {
@@ -1650,7 +1661,12 @@ func (w *WorkflowManager) attemptAutoReject(
 
 	// ApplyTransition skips actor validation — authority is implicit
 	// because this is called only after a vote has already been validated.
-	rejectErr := internalLifecycle.ApplyTransition(ctx, wf.TransitionReject)
+	rejectErr := w.repo.Transaction(ctx, func(ctx context.Context) error {
+		if err := internalLifecycle.ApplyTransition(ctx, wf.TransitionReject); err != nil {
+			return err
+		}
+		return w.HandleTerminalWorkflow(ctx, workflow)
+	})
 	if rejectErr != nil {
 		log.Warn(ctx, "Failed to auto-reject workflow after vote",
 			slog.Any("error", rejectErr), slog.String("workflowID", workflow.ID.String()))

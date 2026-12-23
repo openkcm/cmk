@@ -1081,10 +1081,10 @@ func TestJobTermination(t *testing.T) {
 
 	ctx := testutils.CreateCtxWithTenant(tenant)
 
-	system := testutils.NewSystem(func(s *model.System) {
-		s.TargetKeyConfigurationID = new(uuid.New())
-	})
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
+	system := testutils.NewSystem(func(s *model.System) {
+		s.TargetKeyConfigurationID = &keyConfig.ID
+	})
 	key := testutils.NewKey(func(k *model.Key) {
 		k.KeyConfigurationID = keyConfig.ID
 	})
@@ -1110,7 +1110,7 @@ func TestJobTermination(t *testing.T) {
 		_, err := r.First(ctx, system, *repo.NewQuery())
 		assert.NoError(t, err)
 		assert.Nil(t, system.KeyConfigurationID)
-		assert.NotNil(t, system.TargetKeyConfigurationID)
+		assert.Equal(t, &keyConfig.ID, system.TargetKeyConfigurationID)
 
 		item := uuid.NewString()
 		terminateNewJob(t, eventProcessor, &model.Event{
@@ -1125,7 +1125,7 @@ func TestJobTermination(t *testing.T) {
 
 		_, err = r.First(ctx, systemAfterLink, *repo.NewQuery())
 		assert.NoError(t, err)
-		assert.NotNil(t, systemAfterLink.KeyConfigurationID)
+		assert.Equal(t, &keyConfig.ID, systemAfterLink.KeyConfigurationID)
 		assert.Nil(t, systemAfterLink.TargetKeyConfigurationID)
 
 		item = uuid.NewString()
@@ -1142,6 +1142,7 @@ func TestJobTermination(t *testing.T) {
 		_, err = r.First(ctx, systemAfterUnlink, *repo.NewQuery())
 		assert.NoError(t, err)
 		assert.Nil(t, systemAfterUnlink.KeyConfigurationID)
+		assert.Nil(t, systemAfterUnlink.TargetKeyConfigurationID)
 	})
 
 	t.Run("Should update key claim on job termination", func(t *testing.T) {
@@ -1253,6 +1254,7 @@ func TestJobTermination(t *testing.T) {
 		keyConfig2 := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
 		sys := testutils.NewSystem(func(s *model.System) {
 			s.Status = cmkapi.SystemStatusPROCESSING
+			s.KeyConfigurationID = &keyConfig.ID
 			s.TargetKeyConfigurationID = &keyConfig2.ID
 		})
 		key2 := testutils.NewKey(func(k *model.Key) {
@@ -1269,7 +1271,8 @@ func TestJobTermination(t *testing.T) {
 		}
 		dataBytes, err := json.Marshal(data)
 		assert.NoError(t, err)
-		assert.NotNil(t, sys.TargetKeyConfigurationID)
+		assert.Equal(t, &keyConfig.ID, sys.KeyConfigurationID)
+		assert.Equal(t, &keyConfig2.ID, sys.TargetKeyConfigurationID)
 
 		item := uuid.NewString()
 		terminateNewJob(t, eventProcessor, &model.Event{

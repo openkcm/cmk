@@ -654,6 +654,37 @@ func TestWorkflowManager_CreateWorkflow(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "MySystem", *res.ArtifactName)
 		assert.Equal(t, keyConfig.Name, *res.ParametersResourceName)
+		persisted := &model.System{ID: system.ID}
+		_, err = r.First(ctxSys, persisted, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Equal(t, &keyConfig.ID, persisted.TargetKeyConfigurationID)
+		assert.Nil(t, persisted.KeyConfigurationID)
+	})
+
+	t.Run("Should retain current key config and set target on switch workflow creation", func(t *testing.T) {
+		source := testutils.NewKeyConfig(func(kc *model.KeyConfiguration) {
+			kc.PrimaryKeyID = &key.ID
+			kc.AdminGroup = *testGroup
+			kc.AdminGroupID = testGroup.ID
+		})
+		system := testutils.NewSystem(func(s *model.System) {
+			s.KeyConfigurationID = &source.ID
+			s.Status = cmkapi.SystemStatusCONNECTED
+		})
+		testutils.CreateTestEntities(ctxSys, t, r, source, system)
+		wf := testutils.NewWorkflow(func(w *model.Workflow) {
+			w.ArtifactType = model.WorkflowArtifactTypeSystem
+			w.ArtifactID = system.ID
+			w.ActionType = model.WorkflowActionTypeSwitch
+			w.Parameters = keyConfig.ID.String()
+		})
+		_, err := m.CreateWorkflow(ctxSys, wf)
+		require.NoError(t, err)
+		persisted := &model.System{ID: system.ID}
+		_, err = r.First(ctxSys, persisted, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Equal(t, &keyConfig.ID, persisted.TargetKeyConfigurationID)
+		assert.Equal(t, &source.ID, persisted.KeyConfigurationID)
 	})
 
 	t.Run("Should put system under_workflow as true on workflow creation", func(t *testing.T) {
@@ -676,6 +707,8 @@ func TestWorkflowManager_CreateWorkflow(t *testing.T) {
 		assert.NoError(t, err)
 
 		assert.True(t, system.UnderWorkflow)
+		assert.Nil(t, system.TargetKeyConfigurationID)
+		assert.Equal(t, &keyConfig.ID, system.KeyConfigurationID)
 	})
 
 	t.Run(
@@ -2706,7 +2739,10 @@ func TestWorkflowAutoRejectWhenApprovalImpossible(t *testing.T) {
 
 	t.Run("auto-rejects after vote when insufficient eligible approvers", func(t *testing.T) {
 		idmPlugin := newEligibilityTestPlugin()
-		wm, _, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
+		wm, r, ctx, wf, _ := setupEligibilityTest(t, 2, idmPlugin)
+		system := &model.System{ID: wf.ArtifactID, UnderWorkflow: true, TargetKeyConfigurationID: new(uuid.New())}
+		_, err := r.Patch(ctx, system, *repo.NewQuery().Update(repo.UnderWorkflowField, repo.TargetKeyConfigIDField))
+		require.NoError(t, err)
 
 		// Initially 2 eligible approvers, threshold = 2
 		ctx = setAuthContext(ctx, approver1ID, approver1Email)
@@ -2726,6 +2762,11 @@ func TestWorkflowAutoRejectWhenApprovalImpossible(t *testing.T) {
 		// Workflow should auto-reject because only 1 eligible approver can't reach threshold of 2
 		assert.Equal(t, model.WorkflowStateRejected, workflowAfter.State,
 			"Workflow should auto-reject when approval becomes mathematically impossible")
+		persisted := &model.System{ID: wf.ArtifactID}
+		_, err = r.First(ctx, persisted, *repo.NewQuery())
+		require.NoError(t, err)
+		assert.Nil(t, persisted.TargetKeyConfigurationID)
+		assert.False(t, persisted.UnderWorkflow)
 	})
 
 	t.Run("does not auto-reject when sufficient eligible approvers remain", func(t *testing.T) {
