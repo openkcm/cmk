@@ -31,6 +31,7 @@ const (
 
 	IDField             QueryField = "id"
 	KeyIDField          QueryField = "key_id"
+	ReplicaKeyIDField   QueryField = "replica_key_id"
 	TypeField           QueryField = "type"
 	RegionField         QueryField = "region"
 	IdentifierField     QueryField = "identifier"

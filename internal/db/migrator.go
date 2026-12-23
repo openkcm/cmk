@@ -13,6 +13,7 @@ import (
 	slogctx "github.com/veqryn/slog-context"
 
 	"github.com/openkcm/cmk/internal/config"
+	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/db/dsn"
 	"github.com/openkcm/cmk/internal/log"
 	"github.com/openkcm/cmk/internal/model"
@@ -277,7 +278,7 @@ func (m *migrator) newSchemaDBCon(
 	schema = quoteSchema(schema)
 
 	dsn := fmt.Sprintf("%s search_path=%s", m.dsn, schema)
-	db, err := goose.OpenDBWithDriver(string(goose.DialectPostgres), dsn)
+	db, err := sql.Open(constants.DBDriver, dsn)
 
 	return db, err
 }
