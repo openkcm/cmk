@@ -1570,7 +1570,8 @@ func TestGetImportParams(t *testing.T) {
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
 		got, err := km.GetImportParams(ctx, byokKey.ID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
+		assert.Equal(t, importParams.ID, got.ID)
 		assert.Equal(t, fetchedPublicKeyFromProvider, got.PublicKeyPEM)
 	})
 
@@ -1673,11 +1674,20 @@ func TestImportKeyMaterial(t *testing.T) {
 			ip.KeyID = byokKey.ID
 			ip.ProviderParameters = paramsJSON
 		})
-		testutils.CreateTestEntities(ctx, t, r, importParams)
+		replica := &model.ReplicaKey{ID: uuid.New(), KeyID: byokKey.ID, NativeID: "replica"}
+		replicaParams := testutils.NewImportParams(func(ip *model.ImportParams) {
+			ip.KeyID = byokKey.ID
+			ip.ReplicaKeyID = &replica.ID
+		})
+		testutils.CreateTestEntities(ctx, t, r, replica, replicaParams, importParams)
 
 		_, err = km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial)
 
-		assert.NoError(t, err)
+		require.NoError(t, err)
+		_, err = r.First(ctx, importParams, *repo.NewQuery())
+		assert.ErrorIs(t, err, repo.ErrNotFound)
+		_, err = r.First(ctx, replicaParams, *repo.NewQuery())
+		require.NoError(t, err)
 	})
 
 	t.Run("EmptyWrappedKeyMaterial", func(t *testing.T) {

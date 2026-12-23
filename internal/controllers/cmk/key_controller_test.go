@@ -1547,6 +1547,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 	assert.NoError(t, err)
 
 	importParams := model.ImportParams{
+		ID:                 uuid.New(),
 		KeyID:              key.ID,
 		PublicKeyPEM:       "test-public-key",
 		WrappingAlg:        "CKM_RSA_AES_KEY_WRAP",
@@ -1660,7 +1661,8 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 		})
 
 		params := model.ImportParams{
-			KeyID:              key.ID,
+			ID:                 uuid.New(),
+			KeyID:              hyokKey.ID,
 			PublicKeyPEM:       "test-public-key",
 			WrappingAlg:        "CKM_RSA_AES_KEY_WRAP",
 			HashFunction:       "SHA256",
@@ -1785,6 +1787,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 			k.KeyConfigurationID = keyConfig.ID
 		})
 		decryptionErrorImportParams := model.ImportParams{
+			ID:                 uuid.New(),
 			KeyID:              keyForImport.ID,
 			PublicKeyPEM:       "test-public-key",
 			WrappingAlg:        "CKM_RSA_AES_KEY_WRAP",
