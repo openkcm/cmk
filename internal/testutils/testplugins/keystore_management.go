@@ -12,7 +12,9 @@ import (
 )
 
 type TestKeystoreManagement struct {
-	renewErr error
+	renewErr      error
+	grantTrustErr error
+	reconcileErr  error
 }
 
 var _ keystoremanagement.KeystoreManagement = (*TestKeystoreManagement)(nil)
@@ -24,6 +26,18 @@ func NewTestKeystoreManagement() *TestKeystoreManagement {
 // WithRenewError makes RenewKeystore return err.
 func (s *TestKeystoreManagement) WithRenewError(err error) *TestKeystoreManagement {
 	s.renewErr = err
+	return s
+}
+
+// WithGrantTrustError makes GrantTrust return err.
+func (s *TestKeystoreManagement) WithGrantTrustError(err error) *TestKeystoreManagement {
+	s.grantTrustErr = err
+	return s
+}
+
+// WithReconcilePermissionsError makes ReconcilePermissions return err.
+func (s *TestKeystoreManagement) WithReconcilePermissionsError(err error) *TestKeystoreManagement {
+	s.reconcileErr = err
 	return s
 }
 
@@ -63,6 +77,9 @@ func (s *TestKeystoreManagement) GrantTrust(
 	_ context.Context,
 	req *keystoremanagement.GrantTrustRequest,
 ) (*keystoremanagement.GrantTrustResponse, error) {
+	if s.grantTrustErr != nil {
+		return nil, s.grantTrustErr
+	}
 	return &keystoremanagement.GrantTrustResponse{
 		AccessData: common.KeystoreConfig{
 			Values: map[string]any{
@@ -90,4 +107,14 @@ func (s *TestKeystoreManagement) RenewKeystore(
 		return nil, s.renewErr
 	}
 	return &keystoremanagement.RenewKeystoreResponse{}, nil
+}
+
+func (s *TestKeystoreManagement) ReconcilePermissions(
+	_ context.Context,
+	_ *keystoremanagement.ReconcilePermissionsRequest,
+) (*keystoremanagement.ReconcilePermissionsResponse, error) {
+	if s.reconcileErr != nil {
+		return nil, s.reconcileErr
+	}
+	return &keystoremanagement.ReconcilePermissionsResponse{}, nil
 }

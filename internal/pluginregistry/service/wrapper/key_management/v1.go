@@ -443,3 +443,19 @@ func (v1 *V1) ExtractKeyRegion(ctx context.Context,
 		Region: grpcResp.GetRegion(),
 	}, nil
 }
+
+func (v1 *V1) GetRequiredPermissions(
+	ctx context.Context,
+	_ *keymanagement.GetRequiredPermissionsRequest,
+) (*keymanagement.GetRequiredPermissionsResponse, error) {
+	grpcResp, err := v1.KeystoreInstanceKeyOperationPluginClient.GetRequiredPermissions(
+		ctx, &grpckeymanagerv1.GetRequiredPermissionsRequest{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &keymanagement.GetRequiredPermissionsResponse{
+		Version:     grpcResp.GetVersion(),
+		Permissions: grpcResp.GetPermissions(),
+	}, nil
+}

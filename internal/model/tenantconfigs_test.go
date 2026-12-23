@@ -45,6 +45,7 @@ func TestConfigFlattenRoundTrip(t *testing.T) {
 				"keystore_config/crypto/prod/access_data/token":        "t-9",
 				"keystore_config/supported_region/eu-10/name":          "Europe",
 				"keystore_config/supported_region/eu-10/technicalName": "eu-10",
+				"keystore_config/permission_version":                   uint32(0),
 			},
 		},
 		{
