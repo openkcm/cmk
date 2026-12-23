@@ -8,7 +8,7 @@ require (
 	github.com/XSAM/otelsql v0.44.0
 	github.com/avast/retry-go/v5 v5.1.1
 	github.com/getkin/kin-openapi v0.154.0
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/go-hclog v1.6.3
