@@ -12,6 +12,8 @@ const (
 	TenantAdminRole   BusinessRole = "TENANT_ADMINISTRATOR"
 	TenantAuditorRole BusinessRole = "TENANT_AUDITOR"
 
+	TechnicalUserRole TechnicalRole = "TECHNICAL_USER"
+
 	InternalRequestingHandlingRole     InternalRole = "INTERNAL_REQUEST_HANDLING"
 	InternalBusinessAuthzRole          InternalRole = "INTERNAL_BUSINESS_AUTH"
 	InternalTenantProvisioningRole     InternalRole = "INTERNAL_TENANT_PROVISIONING"
