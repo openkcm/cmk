@@ -172,7 +172,7 @@ func TestMissingSchemaScripts(t *testing.T) {
 	})
 }
 
-//nolint:cyclop
+//nolint:cyclop,gocognit
 func TestSchemaMigrations(t *testing.T) {
 	t.Parallel()
 
@@ -1149,6 +1149,70 @@ func TestSchemaMigrations(t *testing.T) {
 			downgrade: true,
 			target:    db.TenantTarget,
 			version:   31,
+		},
+		{
+			name:    "Should up tenant/00033_add_replica_import_params.sql",
+			target:  db.TenantTarget,
+			version: 33,
+			setupData: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					for range 2 {
+						key := testutils.NewKey(func(*model.Key) {})
+						require.NoError(t, con.Create(key).Error)
+						params := testutils.NewImportParams(func(p *model.ImportParams) {
+							p.KeyID = key.ID
+							p.PublicKeyPEM = "original"
+						})
+						require.NoError(t, con.Omit("ID", "ReplicaKeyID").Create(params).Error)
+					}
+					return nil
+				}
+			},
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var rows []model.ImportParams
+					require.NoError(t, con.Find(&rows).Error)
+					require.Len(t, rows, 2)
+					assert.NotEqual(t, rows[0].ID, rows[1].ID)
+					for _, row := range rows {
+						assert.NotEqual(t, uuid.Nil, row.ID)
+						assert.Nil(t, row.ReplicaKeyID)
+						assert.Equal(t, "original", row.PublicKeyPEM)
+					}
+					assert.True(t, con.Migrator().HasIndex(&model.ImportParams{}, "uq_import_params_primary"))
+					assert.True(t, con.Migrator().HasIndex(&model.ImportParams{}, "uq_import_params_replica"))
+					assert.True(t, con.Migrator().HasConstraint(&model.ImportParams{}, "import_params_replica_key_id_fkey"))
+					var pk string
+					require.NoError(t, con.Raw(`SELECT pg_get_constraintdef(oid) FROM pg_constraint
+						WHERE conrelid = 'import_params'::regclass AND contype = 'p'`).Scan(&pk).Error)
+					assert.Equal(t, "PRIMARY KEY (id)", pk)
+
+					replica := &model.ReplicaKey{ID: uuid.New(), KeyID: rows[0].KeyID, NativeID: "replica"}
+					require.NoError(t, con.Create(replica).Error)
+					params := rows[0]
+					params.ID = uuid.New()
+					params.ReplicaKeyID = &replica.ID
+					require.NoError(t, con.Create(&params).Error)
+					for _, row := range []model.ImportParams{rows[0], params} {
+						row.ID = uuid.New()
+						err := con.Transaction(func(tx *multitenancy.DB) error { return tx.Create(&row).Error })
+						index := "uq_import_params_primary"
+						if row.ReplicaKeyID != nil {
+							index = "uq_import_params_replica"
+						}
+						assert.ErrorContains(t, err, index)
+					}
+					return nil
+				}
+			},
+		},
+		{
+			name:      "Should down tenant/00033_add_replica_import_params.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   33,
 		},
 	}
 	for _, tt := range tests {

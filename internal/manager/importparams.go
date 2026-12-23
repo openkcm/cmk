@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
@@ -60,13 +61,29 @@ func BuildImportParamsFromAPI(
 	}
 
 	return &model.ImportParams{
+		ID:                 uuid.New(),
 		KeyID:              key.ID,
+		ReplicaKeyID:       nil,
 		PublicKeyPEM:       commonFields.PublicKeyPEM,
 		HashFunction:       commonFields.HashFunction,
 		WrappingAlg:        commonFields.WrappingAlgorithm,
 		Expires:            providerParams.Expires,
 		ProviderParameters: paramsJSON,
 	}, nil
+}
+
+// BuildReplicaImportParamsFromAPI creates import parameters for a replica key.
+func BuildReplicaImportParamsFromAPI(
+	replica *model.ReplicaKey,
+	importParamsResp *keymanagement.GetImportParametersResponse,
+) (*model.ImportParams, error) {
+	params, err := BuildImportParamsFromAPI(&model.Key{ID: replica.KeyID}, importParamsResp)
+	if err != nil {
+		return nil, err
+	}
+
+	params.ReplicaKeyID = &replica.ID
+	return params, nil
 }
 
 // extractCommonFields extracts fields that are common across all providers

@@ -226,6 +226,7 @@ func NewCertificate(m func(*model.Certificate)) *model.Certificate {
 func NewImportParams(m func(*model.ImportParams)) *model.ImportParams {
 	mut := NewMutator(func() model.ImportParams {
 		return model.ImportParams{
+			ID:                 uuid.New(),
 			KeyID:              uuid.New(),
 			WrappingAlg:        "CKM_RSA_AES_KEY_WRAP",
 			HashFunction:       "SHA256",
