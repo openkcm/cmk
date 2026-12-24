@@ -72,7 +72,8 @@ func SetupWorkflowManager(
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, certManager, nil, nil)
 	cmkAuditor := &auditor.Auditor{}
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, nil, cfg, nil)
 	groupManager := manager.NewGroupManager(r, svcRegistry, userManager)
 
@@ -80,7 +81,7 @@ func SetupWorkflowManager(
 	assert.NoError(t, err)
 	systemManager := manager.NewSystemManager(t.Context(), r, nil, clientsFactory, nil, svcRegistry, cfg, keyConfigManager, userManager, nil)
 
-	keym := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil, nil)
+	keym := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil, nil, rlm)
 	m := manager.NewWorkflowManager(
 		r, svcRegistry, keym, keyConfigManager, systemManager,
 		groupManager, userManager, nil, tenantConfigManager, cfg,

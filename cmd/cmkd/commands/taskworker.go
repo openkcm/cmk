@@ -182,7 +182,8 @@ func registerTasks(
 		ff,
 		nil,
 	)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(
 		authzRepo,
 		certManager,
@@ -205,6 +206,7 @@ func registerTasks(
 		cron.Client(),
 		cfg,
 		ff,
+		rlm,
 	)
 	systemManager := manager.NewSystemManager(
 		ctx,

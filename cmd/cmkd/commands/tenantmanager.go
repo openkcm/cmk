@@ -147,7 +147,8 @@ func createTenantManager(
 
 	cm := manager.NewCertificateManager(ctx, r, svcRegistry, cfg)
 	um := manager.NewUserManager(r, cmkAuditor)
-	tagm := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagm := manager.NewTagManager(rlm)
 	kcm := manager.NewKeyConfigManager(r, cm, um, tagm, cmkAuditor, eventFactory, cfg, nil)
 
 	ff := manager.NewFeatureFlags(cfg, svcRegistry, cmkflags.NewClient())
@@ -165,6 +166,7 @@ func createTenantManager(
 		nil,
 		cfg,
 		ff,
+		rlm,
 	)
 
 	migrator, err := db.NewMigrator(r, cfg)

@@ -106,21 +106,12 @@ func TestLabelsController_GetKeyLabels(t *testing.T) {
 		key := testutils.NewKey(func(k *model.Key) {
 			k.ID = keyID
 			k.KeyConfigurationID = keyConfig.ID
-			k.KeyLabels = []model.KeyLabel{
-				*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-					l.Key = "foo"
-					l.Value = "bar"
-					l.ResourceID = keyID
-				}),
-				*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-					l.Key = "region/az"
-					l.Value = "eu-west-1/a"
-					l.ResourceID = keyID
-				}),
-			}
 		})
 
-		testutils.CreateTestEntities(ctx, t, r, keyConfig, key)
+		testutils.CreateTestEntities(ctx, t, r, keyConfig, key,
+			&model.ResourceLabel{ID: uuid.New(), ResourceType: model.ResourceTypeKey, ResourceID: keyID, Key: "foo", Value: "bar"},
+			&model.ResourceLabel{ID: uuid.New(), ResourceType: model.ResourceTypeKey, ResourceID: keyID, Key: "region/az", Value: "eu-west-1/a"},
+		)
 
 		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
 			Method:   http.MethodGet,
@@ -170,13 +161,8 @@ func TestLabelsController_GetKeyLabelsPagination(t *testing.T) {
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
 	r := sql.NewRepository(db)
 
-	key := testutils.NewKey(func(_ *model.Key) {})
-	for range totalRecordCount {
-		key.KeyLabels = append(
-			key.KeyLabels,
-			*testutils.NewKeyLabel(func(_ *model.KeyLabel) {}),
-		)
-	}
+	keyID := uuid.New()
+	key := testutils.NewKey(func(k *model.Key) { k.ID = keyID })
 
 	authClient := testutils.NewAuthClient(ctx, t, r, testutils.WithKeyAdminRole())
 	headers := signedHeadersForAuthClient(t, keyStorage, authClient)
@@ -184,7 +170,18 @@ func TestLabelsController_GetKeyLabelsPagination(t *testing.T) {
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {},
 		testutils.WithAuthBusinessUserDataKC(authClient))
 
-	testutils.CreateTestEntities(ctx, t, r, keyConfig, key)
+	entities := make([]repo.Resource, 0, 2+totalRecordCount)
+	entities = append(entities, keyConfig, key)
+	for range totalRecordCount {
+		entities = append(entities, &model.ResourceLabel{
+			ID:           uuid.New(),
+			ResourceType: model.ResourceTypeKey,
+			ResourceID:   keyID,
+			Key:          uuid.NewString(),
+			Value:        uuid.NewString(),
+		})
+	}
+	testutils.CreateTestEntities(ctx, t, r, entities...)
 
 	type testCase struct {
 		name           string
@@ -434,9 +431,9 @@ func TestLabelsController_CreateOrUpdateLabels(t *testing.T) {
 			assert.Equal(t, tc.expectedStatus, w.Code)
 
 			if tc.validateByFetchingDataFromDB && tc.doesKeyExist {
-				var ls []*model.KeyLabel
+				var rls []*model.ResourceLabel
 
-				err := r.List(ctx, model.KeyLabel{}, &ls, *repo.NewQuery().Order(repo.OrderField{
+				err := r.List(ctx, model.ResourceLabel{}, &rls, *repo.NewQuery().Order(repo.OrderField{
 					Field:     "Key",
 					Direction: repo.Asc,
 				}).Where(
@@ -448,8 +445,8 @@ func TestLabelsController_CreateOrUpdateLabels(t *testing.T) {
 				assert.NoError(t, err)
 
 				for i, l := range tc.expectedLabels {
-					assert.Equal(t, *l.Value, ls[i].Value)
-					assert.Equal(t, l.Key, ls[i].Key)
+					assert.Equal(t, *l.Value, rls[i].Value)
+					assert.Equal(t, l.Key, rls[i].Key)
 				}
 			}
 		})
@@ -516,20 +513,11 @@ func TestLabelsController_DeleteLabel(t *testing.T) {
 				keyID := uuid.New()
 				key = testutils.NewKey(func(k *model.Key) {
 					k.ID = keyID
-					k.KeyLabels = []model.KeyLabel{
-						*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-							l.Key = "foo"
-							l.Value = "bar"
-							l.ResourceID = keyID
-						}),
-						*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-							l.Key = "region/az"
-							l.Value = "eu-west-1/a"
-							l.ResourceID = keyID
-						}),
-					}
 				})
-				testutils.CreateTestEntities(ctx, t, r, key)
+				testutils.CreateTestEntities(ctx, t, r, key,
+					&model.ResourceLabel{ID: uuid.New(), ResourceType: model.ResourceTypeKey, ResourceID: keyID, Key: "foo", Value: "bar"},
+					&model.ResourceLabel{ID: uuid.New(), ResourceType: model.ResourceTypeKey, ResourceID: keyID, Key: "region/az", Value: "eu-west-1/a"},
+				)
 			} else {
 				key = testutils.NewKey(func(_ *model.Key) {})
 			}
@@ -543,9 +531,9 @@ func TestLabelsController_DeleteLabel(t *testing.T) {
 			assert.Equal(t, tc.expectedStatus, w.Code)
 
 			if tc.validateByFetchingDataFromDB && tc.doesKeyExist {
-				var ls []*model.KeyLabel
+				var rls []*model.ResourceLabel
 
-				err := r.List(ctx, model.KeyLabel{}, &ls, *repo.NewQuery().Order(repo.OrderField{
+				err := r.List(ctx, model.ResourceLabel{}, &rls, *repo.NewQuery().Order(repo.OrderField{
 					Field:     "Key",
 					Direction: repo.Asc,
 				}).Where(
@@ -557,8 +545,8 @@ func TestLabelsController_DeleteLabel(t *testing.T) {
 				assert.NoError(t, err)
 
 				for i, l := range tc.expectedLabels {
-					assert.Equal(t, *l.Value, ls[i].Value)
-					assert.Equal(t, l.Key, ls[i].Key)
+					assert.Equal(t, *l.Value, rls[i].Value)
+					assert.Equal(t, l.Key, rls[i].Key)
 				}
 			}
 		})

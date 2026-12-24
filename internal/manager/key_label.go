@@ -2,7 +2,6 @@ package manager
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 
@@ -11,6 +10,9 @@ import (
 	"github.com/openkcm/cmk/internal/repo"
 )
 
+// Label is the backward-compatible interface for managing labels on keys.
+// Consumers call GetKeyLabels/CreateOrUpdateLabel/DeleteLabel with KeyLabel models;
+// this adapter converts between KeyLabel and ResourceLabel transparently.
 type Label interface {
 	GetKeyLabels(
 		ctx context.Context,
@@ -29,18 +31,73 @@ type Label interface {
 	) (bool, error)
 }
 
+// LabelManager implements Label by delegating to ResourceLabelManager while
+// maintaining backward compatibility with the []*model.KeyLabel API surface.
+// It retains a direct repo.Repo reference only to validate key existence — all
+// actual label persistence is handled by resourceLabels.
 type LabelManager struct {
-	repository repo.Repo
+	repository     repo.Repo
+	resourceLabels ResourceLabels
 }
 
-func NewLabelManager(
-	repository repo.Repo,
-) *LabelManager {
+// NewLabelManager returns a LabelManager backed by the given ResourceLabels implementation.
+func NewLabelManager(repository repo.Repo, resourceLabels ResourceLabels) *LabelManager {
 	return &LabelManager{
-		repository: repository,
+		repository:     repository,
+		resourceLabels: resourceLabels,
 	}
 }
 
+// GetKeyLabels returns all labels for a key (excluding system tags), with pagination.
+func (m *LabelManager) GetKeyLabels(
+	ctx context.Context,
+	keyID uuid.UUID,
+	pagination repo.Pagination,
+) ([]*model.KeyLabel, int, error) {
+	// Validate the key exists before returning an empty slice.
+	if _, err := m.repository.First(ctx, &model.Key{ID: keyID}, *repo.NewQuery()); err != nil {
+		return nil, 0, errs.Wrap(ErrGettingKeyByID, err)
+	}
+
+	resourceLabels, count, err := m.resourceLabels.GetLabels(
+		ctx,
+		model.ResourceTypeKey,
+		keyID,
+		pagination,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	keyLabels := make([]*model.KeyLabel, 0, len(resourceLabels))
+	for _, rl := range resourceLabels {
+		keyLabels = append(keyLabels, resourceLabelToKeyLabel(rl))
+	}
+
+	return keyLabels, count, nil
+}
+
+// CreateOrUpdateLabel creates or updates a batch of labels for a key.
+func (m *LabelManager) CreateOrUpdateLabel(
+	ctx context.Context,
+	keyID uuid.UUID,
+	labels []*model.KeyLabel,
+) error {
+	ck := repo.NewCompositeKey().Where(repo.IDField, keyID)
+	q := repo.NewQuery().Where(repo.NewCompositeKeyGroup(ck))
+	if _, err := m.repository.First(ctx, &model.Key{ID: keyID}, *q); err != nil {
+		return errs.Wrap(ErrGettingKeyByID, err)
+	}
+
+	resourceLabels := make([]*model.ResourceLabel, 0, len(labels))
+	for _, kl := range labels {
+		resourceLabels = append(resourceLabels, keyLabelToResourceLabel(keyID, kl))
+	}
+
+	return m.resourceLabels.CreateOrUpdateLabels(ctx, model.ResourceTypeKey, keyID, resourceLabels)
+}
+
+// DeleteLabel removes the label identified by labelName (the label key) from a key.
 func (m *LabelManager) DeleteLabel(
 	ctx context.Context,
 	keyID uuid.UUID,
@@ -50,105 +107,30 @@ func (m *LabelManager) DeleteLabel(
 		return false, ErrEmptyInputLabelDB
 	}
 
-	key := &model.Key{ID: keyID}
-
-	_, err := m.repository.First(ctx, key, *repo.NewQuery())
-	if err != nil {
-		return false, errs.Wrap(ErrGetKeyIDDB, err)
+	if _, err := m.repository.First(ctx, &model.Key{ID: keyID}, *repo.NewQuery()); err != nil {
+		return false, errs.Wrap(ErrGettingKeyByID, err)
 	}
 
-	label := &model.KeyLabel{}
-
-	ck := repo.NewCompositeKey().
-		Where(repo.KeyField, labelName).
-		Where(repo.ResourceIDField, keyID)
-
-	ok, err := m.repository.Delete(
-		ctx,
-		label,
-		*repo.NewQuery().
-			Where(repo.NewCompositeKeyGroup(ck)),
-	)
-	if err != nil {
-		return false, errs.Wrap(ErrDeleteLabelDB, err)
-	}
-
-	return ok, nil
+	return m.resourceLabels.DeleteLabel(ctx, model.ResourceTypeKey, keyID, labelName)
 }
 
-func (m *LabelManager) CreateOrUpdateLabel(
-	ctx context.Context,
-	keyID uuid.UUID,
-	labels []*model.KeyLabel,
-) error {
-	key := &model.Key{ID: keyID}
-	ck := repo.NewCompositeKey().Where(repo.IDField, keyID)
-
-	_, err := m.repository.First(ctx, key, *repo.NewQuery().
-		Where(repo.NewCompositeKeyGroup(ck)))
-	if err != nil {
-		return errs.Wrap(ErrGettingKeyByID, err)
+func keyLabelToResourceLabel(keyID uuid.UUID, kl *model.KeyLabel) *model.ResourceLabel {
+	return &model.ResourceLabel{
+		ID:           kl.ID,
+		ResourceType: model.ResourceTypeKey,
+		ResourceID:   keyID,
+		Key:          kl.Key,
+		Value:        kl.Value,
 	}
-
-	err = m.repository.Transaction(ctx, func(ctx context.Context) error {
-		for _, label := range labels {
-			l := &model.KeyLabel{}
-			ck = repo.NewCompositeKey().Where(repo.KeyField, label.Key).Where(repo.ResourceIDField, keyID)
-
-			_, err := m.repository.First(
-				ctx,
-				l,
-				*repo.NewQuery().
-					Where(repo.NewCompositeKeyGroup(ck)),
-			)
-			if err != nil {
-				if !errors.Is(err, repo.ErrNotFound) {
-					return errs.Wrap(ErrFetchLabel, err)
-				}
-
-				err := m.repository.Create(ctx, label)
-				if err != nil {
-					return errs.Wrap(ErrInsertLabel, err)
-				}
-			} else {
-				l.Value = label.Value
-
-				_, err := m.repository.Patch(
-					ctx,
-					l,
-					*repo.NewQuery().UpdateAll(true),
-				)
-				if err != nil {
-					return errs.Wrap(ErrUpdateLabelDB, err)
-				}
-			}
-		}
-
-		return nil
-	})
-	if err != nil {
-		return errs.Wrap(ErrUpdateLabelDB, err)
-	}
-
-	return nil
 }
 
-func (m *LabelManager) GetKeyLabels(
-	ctx context.Context,
-	keyID uuid.UUID,
-	pagination repo.Pagination,
-) ([]*model.KeyLabel, int, error) {
-	key := &model.Key{ID: keyID}
-
-	_, err := m.repository.First(ctx, key, *repo.NewQuery())
-	if err != nil {
-		return nil, 0, errs.Wrap(ErrGettingKeyByID, err)
+func resourceLabelToKeyLabel(rl *model.ResourceLabel) *model.KeyLabel {
+	return &model.KeyLabel{
+		ID:         rl.ID,
+		Key:        rl.Key,
+		Value:      rl.Value,
+		ResourceID: rl.ResourceID,
+		CreatedAt:  rl.CreatedAt,
+		UpdatedAt:  rl.UpdatedAt,
 	}
-
-	ck := repo.NewCompositeKey().
-		Where(repo.ResourceIDField, keyID)
-
-	query := repo.NewQuery().Where(repo.NewCompositeKeyGroup(ck))
-
-	return repo.ListAndCount(ctx, m.repository, pagination, model.KeyLabel{}, query)
 }

@@ -64,7 +64,8 @@ func NewCommandFactory(
 
 	cm := manager.NewCertificateManager(ctx, authzRepo, svcRegistry, cfg)
 	um := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagm := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagm := manager.NewTagManager(rlm)
 	kcm := manager.NewKeyConfigManager(authzRepo, cm, um, tagm, cmkAuditor, eventFactory, cfg, nil)
 
 	sys := manager.NewSystemManager(
@@ -94,6 +95,7 @@ func NewCommandFactory(
 		nil,
 		cfg,
 		ff,
+		rlm,
 	)
 
 	migrator, err := db.NewMigrator(r, cfg)

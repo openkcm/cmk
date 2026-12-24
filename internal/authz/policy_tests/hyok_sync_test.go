@@ -60,7 +60,8 @@ func TestHYOKSync_AuthzPolicy(t *testing.T) {
 	cmkAuditor := auditor.New(t.Context(), cfg)
 	certManager := manager.NewCertificateManager(t.Context(), authzRepo, ps, cfg)
 	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, ps, cfg, certManager, ff, nil)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 	keyConfigManager := manager.NewKeyConfigManager(authzRepo, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 
@@ -76,6 +77,7 @@ func TestHYOKSync_AuthzPolicy(t *testing.T) {
 		nil,
 		nil,
 		ff,
+		rlm,
 	)
 
 	// Create a tenant-default certificate and a HYOK key

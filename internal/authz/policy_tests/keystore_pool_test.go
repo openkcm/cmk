@@ -59,7 +59,8 @@ func TestKeystorePool_AuthzPolicy(t *testing.T) {
 	cmkAuditor := auditor.New(t.Context(), cfg)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 	certManager := manager.NewCertificateManager(t.Context(), authzRepo, ps, cfg)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	tenantConfigManager := manager.NewTenantConfigManager(authzRepo, ps, cfg, certManager, nil, nil)
 	keyConfigManager := manager.NewKeyConfigManager(authzRepo, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 	keyManager := manager.NewKeyManager(
@@ -74,6 +75,7 @@ func TestKeystorePool_AuthzPolicy(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		rlm,
 	)
 
 	filler := tasks.NewKeystorePoolFiller(keyManager, authzRepo, cfg.KeystorePool)

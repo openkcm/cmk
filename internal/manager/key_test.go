@@ -117,7 +117,8 @@ func SetupKeyTest(t *testing.T, opts ...testplugins.RegistryOption) (
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager,
 		ffManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 
 	km := manager.NewKeyManager(
@@ -132,6 +133,7 @@ func SetupKeyTest(t *testing.T, opts ...testplugins.RegistryOption) (
 		nil,
 		nil,
 		ffManager,
+		rlm,
 	)
 
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
@@ -224,13 +226,14 @@ func setupKeyTestWithFlags(t *testing.T, flagOverrides map[string]bool, opts ...
 	flagManager := newTestFlags(cfg, svcRegistry, flags)
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager,
 		cmkAuditor, eventFactory, cfg, nil)
 
 	km := manager.NewKeyManager(
 		r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager,
-		eventFactory, cmkAuditor, nil, nil, flagManager,
+		eventFactory, cmkAuditor, nil, nil, flagManager, rlm,
 	)
 
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
@@ -1825,9 +1828,10 @@ func TestKeyRotationTime(t *testing.T) {
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager,
 		flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
-	km := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil, flagManager)
+	km := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager, userManager, certManager, nil, cmkAuditor, nil, nil, flagManager, rlm)
 
 	// Create test data
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
@@ -2922,7 +2926,8 @@ func SetupKeyTestWithAsyncClient(
 	})
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 
 	km := manager.NewKeyManager(
@@ -2937,6 +2942,7 @@ func SetupKeyTestWithAsyncClient(
 		asyncClient,
 		nil,
 		flagManager,
+		rlm,
 	)
 
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})
@@ -3205,7 +3211,8 @@ func TestCreateHYOKPendingRegistration_KeyLimitEnforced(t *testing.T) {
 	})
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, certManager, flagManager, nil)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, tenantConfigManager)
 
 	km := manager.NewKeyManager(
@@ -3220,6 +3227,7 @@ func TestCreateHYOKPendingRegistration_KeyLimitEnforced(t *testing.T) {
 		nil,
 		nil,
 		flagManager,
+		rlm,
 	)
 
 	keyConfig := testutils.NewKeyConfig(func(_ *model.KeyConfiguration) {})

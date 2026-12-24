@@ -118,7 +118,8 @@ func SetupKeyConfigManager(tb testing.TB) (*manager.KeyConfigManager, *multitena
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 
 	eventFactory, err := eventprocessor.NewEventFactory(tb.Context(), cfg, r)
 	assert.NoError(tb, err)
@@ -1151,14 +1152,15 @@ func TestDeleteKeyConfiguration(t *testing.T) {
 	ctx = testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{expected.AdminGroup.IAMIdentifier})
 	ctx = cmkcontext.InjectRequestID(ctx, uuid.NewString())
 
-	bytes, err := json.Marshal(&[]string{"tag1"})
-	assert.NoError(t, err)
-	tags := testutils.NewTag(func(t *model.Tag) {
-		t.ID = expected.ID
-		t.Values = bytes
-	})
-
-	testutils.CreateTestEntities(ctx, t, r, expected, tags, adminGroup, keyConfigWithAdminGroup)
+	testutils.CreateTestEntities(ctx, t, r, expected, adminGroup, keyConfigWithAdminGroup,
+		&model.ResourceLabel{
+			ID:           uuid.New(),
+			ResourceType: model.ResourceTypeKeyConfig,
+			ResourceID:   expected.ID,
+			Key:          model.SystemTagKey,
+			Value:        "tag1",
+		},
+	)
 
 	t.Run("Should delete key configuration and it's tags", func(t *testing.T) {
 		err := m.DeleteKeyConfigurationByID(ctx, expected.ID)
@@ -1178,7 +1180,11 @@ func TestDeleteKeyConfiguration(t *testing.T) {
 		assert.Equal(t, 0, count)
 		assert.NoError(t, err)
 
-		count, err = r.Count(ctx, &model.Tag{ID: expected.ID}, *repo.NewQuery())
+		count, err = r.Count(ctx, &model.ResourceLabel{}, *repo.NewQuery().Where(
+			repo.NewCompositeKeyGroup(
+				repo.NewCompositeKey().Where(repo.ResourceIDField, expected.ID),
+			),
+		))
 		assert.Equal(t, 0, count)
 		assert.NoError(t, err)
 	})
@@ -1463,7 +1469,8 @@ func SetupKeyConfigManagerWithLimit(t *testing.T, systemLimit int) (*manager.Key
 	authzRepoLoader := authz_loader.NewRepoAuthzLoader(t.Context(), r, &config.Config{})
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	tenantCfgManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil)
 
 	eventFactory, err := eventprocessor.NewEventFactory(t.Context(), cfg, r)
@@ -1596,7 +1603,8 @@ func SetupKeyConfigManagerWithKeyLimit(t *testing.T, keyLimit int) (*manager.Key
 	authzRepoLoader := authz_loader.NewRepoAuthzLoader(t.Context(), r, &config.Config{})
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	tenantCfgManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil)
 
 	eventFactory, err := eventprocessor.NewEventFactory(t.Context(), cfg, r)
@@ -1634,7 +1642,8 @@ func SetupKeyConfigManagerWithKeyConfigLimit(t *testing.T, keyConfigLimit int) (
 	authzRepoLoader := authz_loader.NewRepoAuthzLoader(t.Context(), r, &config.Config{})
 	authzRepo := authz_repo.NewAuthzRepo(r, authzRepoLoader)
 	userManager := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagManager := manager.NewTagManager(authzRepo)
+	rlm := manager.NewResourceLabelManager(authzRepo)
+	tagManager := manager.NewTagManager(rlm)
 	tenantCfgManager := manager.NewTenantConfigManager(r, svcRegistry, cfg, nil, nil, nil)
 
 	eventFactory, err := eventprocessor.NewEventFactory(t.Context(), cfg, r)

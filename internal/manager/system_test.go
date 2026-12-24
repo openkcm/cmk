@@ -73,7 +73,8 @@ func SetupSystemManager(t *testing.T, clientsFactory clients.Factory) (
 		cfg,
 	)
 	userManager := manager.NewUserManager(r, &auditor.Auditor{})
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, nil, nil, cfg, nil)
 
 	eventFactory, err := eventprocessor.NewEventFactory(t.Context(), cfg, r)

@@ -55,9 +55,17 @@ func New(
 	certManager := NewCertificateManager(ctx, r, svcRegistry, config)
 	flagManager := NewFeatureFlags(config, svcRegistry, flags)
 	systemGroup := NewSystemGroup(r)
-	tenantConfigManager := NewTenantConfigManager(r, svcRegistry, config, certManager, flagManager, systemGroup)
+	tenantConfigManager := NewTenantConfigManager(
+		r,
+		svcRegistry,
+		config,
+		certManager,
+		flagManager,
+		systemGroup,
+	)
 	userManager := NewUserManager(r, cmkAuditor)
-	tagManager := NewTagManager(r)
+	resourceLabelManager := NewResourceLabelManager(r)
+	tagManager := NewTagManager(resourceLabelManager)
 	keyConfigManager := NewKeyConfigManager(r, certManager, userManager,
 		tagManager, cmkAuditor, eventFactory, config, tenantConfigManager)
 	keyManager := NewKeyManager(
@@ -72,6 +80,7 @@ func New(
 		asyncClient,
 		config,
 		flagManager,
+		resourceLabelManager,
 	)
 	systemManager := NewSystemManager(
 		ctx,
@@ -88,14 +97,21 @@ func New(
 	groupManager := NewGroupManager(r, svcRegistry, userManager)
 
 	return &Manager{
-		Keys:          keyManager,
-		KeyVersions:   NewKeyVersionManager(r, svcRegistry, tenantConfigManager, certManager, cmkAuditor, &config.Landscape),
+		Keys: keyManager,
+		KeyVersions: NewKeyVersionManager(
+			r,
+			svcRegistry,
+			tenantConfigManager,
+			certManager,
+			cmkAuditor,
+			&config.Landscape,
+		),
 		TenantConfigs: tenantConfigManager,
 		System:        systemManager,
 		SystemGroup:   systemGroup,
 		KeyConfig:     keyConfigManager,
-		Tags:          NewTagManager(r),
-		Labels:        NewLabelManager(r),
+		Tags:          tagManager,
+		Labels:        NewLabelManager(r, resourceLabelManager),
 		Workflow: NewWorkflowManager(
 			r,
 			svcRegistry,

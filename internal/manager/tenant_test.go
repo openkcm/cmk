@@ -86,7 +86,8 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 
 	cm := manager.NewCertificateManager(ctx, r, svcRegistry, cfg)
 	um := testutils.NewUserManager()
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	kcm := manager.NewKeyConfigManager(r, cm, um, tagManager, cmkAuditor, eventFactory, cfg, nil)
 
 	mappingService := mapping.NewFakeService()
@@ -135,6 +136,7 @@ func setupTenantManager(t *testing.T, authzRole *constants.InternalRole, opts ..
 		nil,
 		nil,
 		nil,
+		rlm,
 	)
 
 	migrator := testutils.NewMigrator()
