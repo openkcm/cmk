@@ -1,61 +1,47 @@
 package manager_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/openkcm/cmk/internal/manager"
-	"github.com/openkcm/cmk/internal/model"
-	"github.com/openkcm/cmk/internal/multitenancy"
-	"github.com/openkcm/cmk/internal/repo"
 	"github.com/openkcm/cmk/internal/repo/sql"
 	"github.com/openkcm/cmk/internal/testutils"
 	cmkcontext "github.com/openkcm/cmk/utils/context"
 )
 
-func SetupTagManager(t *testing.T) (*manager.TagManager,
-	*multitenancy.DB, string,
-) {
+func SetupTagManager(t *testing.T) (*manager.TagManager, string) {
 	t.Helper()
 
 	db, tenants, _ := testutils.NewTestDB(t, testutils.TestDBConfig{})
 
 	dbRepository := sql.NewRepository(db)
-	tagManager := manager.NewTagManager(dbRepository)
+	resourceLabelManager := manager.NewResourceLabelManager(dbRepository)
+	tagManager := manager.NewTagManager(resourceLabelManager)
 
-	return tagManager, db, tenants[0]
+	return tagManager, tenants[0]
 }
 
-// TestGetTagByKeyConfigurationReturnsTags tests when tags are present
+// TestGetKeyConfigurationTags tests that GetTags returns all tag values for a key configuration.
 func TestGetKeyConfigurationTags(t *testing.T) {
 	t.Parallel()
 
-	m, db, tenant := SetupTagManager(t)
+	m, tenant := SetupTagManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
-	r := sql.NewRepository(db)
-
-	expectedTagValue := []string{"tag1"}
-	bytes, err := json.Marshal(expectedTagValue)
-	assert.NoError(t, err)
 
 	id := uuid.New()
-	tag := testutils.NewTag(func(t *model.Tag) {
-		t.ID = id
-		t.Values = bytes
-	})
-
-	testutils.CreateTestEntities(ctx, t, r, tag)
+	require.NoError(t, m.SetTags(ctx, id, []string{"EU", "PROD"}))
 
 	t.Run("Should get tags", func(t *testing.T) {
 		tags, err := m.GetTags(ctx, id)
 		assert.NoError(t, err)
-		assert.Equal(t, expectedTagValue, tags)
+		assert.ElementsMatch(t, []string{"EU", "PROD"}, tags)
 	})
 
-	t.Run("Should return empty on non existing tag", func(t *testing.T) {
+	t.Run("Should return empty for non-existing resource", func(t *testing.T) {
 		tags, err := m.GetTags(ctx, uuid.New())
 		assert.NoError(t, err)
 		assert.Empty(t, tags)
@@ -65,43 +51,64 @@ func TestGetKeyConfigurationTags(t *testing.T) {
 func TestCreateTags(t *testing.T) {
 	t.Parallel()
 
-	m, db, tenant := SetupTagManager(t)
+	m, tenant := SetupTagManager(t)
 	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
-	r := sql.NewRepository(db)
 
 	t.Run("Should set tags", func(t *testing.T) {
 		id := uuid.New()
 		tags := []string{"tag1", "tag2"}
-		err := m.SetTags(ctx, id, tags)
-		assert.NoError(t, err)
+		require.NoError(t, m.SetTags(ctx, id, tags))
 
-		tag := &model.Tag{ID: id}
-		_, err = r.First(ctx, tag, *repo.NewQuery())
-		assert.NoError(t, err)
+		retrieved, err := m.GetTags(ctx, id)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, tags, retrieved)
 
-		res := []string{}
-		err = json.Unmarshal(tag.Values, &res)
-		assert.NoError(t, err)
-		assert.Equal(t, tags, res)
-
+		// Replace with new tags
 		tags = []string{"tag3", "tag4"}
-		err = m.SetTags(ctx, id, tags)
-		assert.NoError(t, err)
-		_, err = r.First(ctx, tag, *repo.NewQuery())
-		assert.NoError(t, err)
+		require.NoError(t, m.SetTags(ctx, id, tags))
 
-		err = json.Unmarshal(tag.Values, &res)
-		assert.NoError(t, err)
-		assert.Equal(t, tags, res)
+		retrieved, err = m.GetTags(ctx, id)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, tags, retrieved)
 	})
 
-	t.Run("Should not write empty tag", func(t *testing.T) {
+	t.Run("Should treat single empty string as delete", func(t *testing.T) {
 		id := uuid.New()
-		err := m.SetTags(ctx, id, []string{""})
-		assert.NoError(t, err)
+		require.NoError(t, m.SetTags(ctx, id, []string{"some-tag"}))
+		require.NoError(t, m.SetTags(ctx, id, []string{""}))
 
 		tags, err := m.GetTags(ctx, id)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Empty(t, tags)
+	})
+
+	t.Run("Should skip empty string values in multi-element slice", func(t *testing.T) {
+		id := uuid.New()
+		require.NoError(t, m.SetTags(ctx, id, []string{"valid", "", "also-valid"}))
+
+		tags, err := m.GetTags(ctx, id)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"valid", "also-valid"}, tags)
+	})
+}
+
+func TestDeleteTags(t *testing.T) {
+	t.Parallel()
+
+	m, tenant := SetupTagManager(t)
+	ctx := cmkcontext.CreateTenantContext(t.Context(), tenant)
+
+	t.Run("Should delete all tags", func(t *testing.T) {
+		id := uuid.New()
+		require.NoError(t, m.SetTags(ctx, id, []string{"X", "Y"}))
+		require.NoError(t, m.DeleteTags(ctx, id))
+
+		tags, err := m.GetTags(ctx, id)
+		require.NoError(t, err)
+		assert.Empty(t, tags)
+	})
+
+	t.Run("Should be no-op on non-existing resource", func(t *testing.T) {
+		assert.NoError(t, m.DeleteTags(ctx, uuid.New()))
 	})
 }

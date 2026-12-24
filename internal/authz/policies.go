@@ -44,6 +44,7 @@ const (
 	RepoResourceTypeKeystore                 RepoResourceType = RepoResourceType(constants.KeystoreTable)
 	RepoResourceTypeKeyversion               RepoResourceType = RepoResourceType(constants.KeyVersionTable)
 	RepoResourceTypeKeyLabel                 RepoResourceType = RepoResourceType(constants.KeyLabelTable)
+	RepoResourceTypeResourceLabel            RepoResourceType = RepoResourceType(constants.ResourceLabelTable)
 	RepoResourceTypeSystem                   RepoResourceType = RepoResourceType(constants.SystemTable)
 	RepoResourceTypeSystemGroup              RepoResourceType = RepoResourceType(constants.SystemGroupTable)
 	RepoResourceTypeSystemProperty           RepoResourceType = RepoResourceType(constants.SystemPropertyTable)
@@ -100,6 +101,7 @@ var RepoResourceTypeActions = map[RepoResourceType][]RepoAction{
 	RepoResourceTypeKeystore:                 repoActionList,
 	RepoResourceTypeKeyversion:               repoActionList,
 	RepoResourceTypeKeyLabel:                 repoActionList,
+	RepoResourceTypeResourceLabel:            repoActionList,
 	RepoResourceTypeSystem:                   repoActionList,
 	RepoResourceTypeSystemGroup:              repoActionList,
 	RepoResourceTypeSystemProperty:           repoActionList,

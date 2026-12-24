@@ -47,7 +47,10 @@ type DataMigrationSetup struct {
 
 var ErrMigrationFail = errors.New("migration didnt work as expected")
 
-func setupSchemaMigration(t *testing.T, migration SchemaMigrationSetup) (*multitenancy.DB, db.Migrator, string) {
+func setupSchemaMigration(
+	t *testing.T,
+	migration SchemaMigrationSetup,
+) (*multitenancy.DB, db.Migrator, string) {
 	t.Helper()
 
 	var dbCon *multitenancy.DB
@@ -74,7 +77,10 @@ func setupSchemaMigration(t *testing.T, migration SchemaMigrationSetup) (*multit
 	return dbCon, m, tenants[0]
 }
 
-func setupDataMigration(t *testing.T, migration DataMigrationSetup) (*multitenancy.DB, db.Migrator, string) {
+func setupDataMigration(
+	t *testing.T,
+	migration DataMigrationSetup,
+) (*multitenancy.DB, db.Migrator, string) {
 	t.Helper()
 	dbCon, m, tenant := setupSchemaMigration(t, SchemaMigrationSetup{
 		Target:  migration.Target,
@@ -92,7 +98,13 @@ func setupDataMigration(t *testing.T, migration DataMigrationSetup) (*multitenan
 	return dbCon, m, tenant
 }
 
-func assertVersion(t *testing.T, dbCon *multitenancy.DB, version int64, versionTable string, tenant string) {
+func assertVersion(
+	t *testing.T,
+	dbCon *multitenancy.DB,
+	version int64,
+	versionTable string,
+	tenant string,
+) {
 	t.Helper()
 
 	var res GooseVersion
@@ -132,6 +144,7 @@ func TestMissingSchemaScripts(t *testing.T) {
 		&model.ReplicaKey{},
 		&model.KeyVersion{},
 		&model.KeyLabel{},
+		&model.ResourceLabel{},
 		&model.System{},
 		&model.SystemProperty{},
 		&model.Workflow{},
@@ -308,13 +321,21 @@ func TestSchemaMigrations(t *testing.T) {
 				return func(db *multitenancy.DB) error {
 					// Verify Insert
 					id := uuid.NewString()
-					res := db.Exec(`INSERT INTO "groups" (id, "name", description, "role", iam_identifier) VALUES(?, ?, ?, ?, ?)`,
-						id, uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString())
+					res := db.Exec(
+						`INSERT INTO "groups" (id, "name", description, "role", iam_identifier) VALUES(?, ?, ?, ?, ?)`,
+						id,
+						uuid.NewString(),
+						uuid.NewString(),
+						uuid.NewString(),
+						uuid.NewString(),
+					)
 					assert.NoError(t, res.Error)
 					assert.Equal(t, 1, int(res.RowsAffected))
 
 					var count int
-					err := db.Raw(`SELECT COUNT(*) FROM "group" WHERE id = ?`, id).Scan(&count).Error
+					err := db.Raw(`SELECT COUNT(*) FROM "group" WHERE id = ?`, id).
+						Scan(&count).
+						Error
 					assert.NoError(t, err)
 					assert.Equal(t, 1, count)
 
@@ -324,7 +345,9 @@ func TestSchemaMigrations(t *testing.T) {
 					assert.NoError(t, res.Error)
 					assert.Equal(t, 1, int(res.RowsAffected))
 
-					err = db.Raw(`SELECT COUNT(*) FROM "group" WHERE id = ? AND "name" = ?`, id, newName).Scan(&count).Error
+					err = db.Raw(`SELECT COUNT(*) FROM "group" WHERE id = ? AND "name" = ?`, id, newName).
+						Scan(&count).
+						Error
 					assert.NoError(t, err)
 					assert.Equal(t, 1, count)
 
@@ -518,7 +541,10 @@ func TestSchemaMigrations(t *testing.T) {
 					// Seed a valid keys row so import_params inserts satisfy the FK.
 					keyID := uuid.New()
 					seedErr := con.Transaction(func(tx *multitenancy.DB) error {
-						return tx.Exec(`INSERT INTO keys (created_at, updated_at, id, key_configuration_id, name, key_type, algorithm, provider, region, state) VALUES (now(), now(), ?, gen_random_uuid(), 'seed-key', 'BYOK', 'AES256', 'TEST', 'us-east-1', 'ENABLED')`, keyID).Error
+						return tx.Exec(
+							`INSERT INTO keys (created_at, updated_at, id, key_configuration_id, name, key_type, algorithm, provider, region, state) VALUES (now(), now(), ?, gen_random_uuid(), 'seed-key', 'BYOK', 'AES256', 'TEST', 'us-east-1', 'ENABLED')`,
+							keyID,
+						).Error
 					})
 					require.NoError(t, seedErr, "failed to seed valid keys row")
 
@@ -731,16 +757,26 @@ func TestSchemaMigrations(t *testing.T) {
 					if err := db.Exec(`INSERT INTO "group" (id, name, description, role, iam_identifier) VALUES (?, 'g', 'd', 'r', 'i')`, groupID).Error; err != nil {
 						return err
 					}
-					return db.Exec(`INSERT INTO key_configurations (created_at, updated_at, id, name, admin_group_id, creator_id, primary_key_id) VALUES (now(), now(), '00000000-0000-0000-0000-000000000021', 'kc-orphan', ?, 'c', ?)`, groupID, uuid.New().String()).Error
+					return db.Exec(
+						`INSERT INTO key_configurations (created_at, updated_at, id, name, admin_group_id, creator_id, primary_key_id) VALUES (now(), now(), '00000000-0000-0000-0000-000000000021', 'kc-orphan', ?, 'c', ?)`,
+						groupID,
+						uuid.New().String(),
+					).Error
 				}
 			},
 			assertMigration: func(t *testing.T) func(db *multitenancy.DB) error {
 				t.Helper()
 				return func(db *multitenancy.DB) error {
 					var primaryKeyID *string
-					err := db.Raw(`SELECT primary_key_id FROM key_configurations WHERE id = '00000000-0000-0000-0000-000000000021'`).Scan(&primaryKeyID).Error
+					err := db.Raw(`SELECT primary_key_id FROM key_configurations WHERE id = '00000000-0000-0000-0000-000000000021'`).
+						Scan(&primaryKeyID).
+						Error
 					assert.NoError(t, err)
-					assert.Nil(t, primaryKeyID, "orphaned primary_key_id must be nulled by migration 21")
+					assert.Nil(
+						t,
+						primaryKeyID,
+						"orphaned primary_key_id must be nulled by migration 21",
+					)
 					return nil
 				}
 			},
@@ -873,7 +909,11 @@ func TestSchemaMigrations(t *testing.T) {
 							WHERE tablename = 'tenant_configs' AND indexname = 'idx_tenant_configs_key_type')
 					`).Row().Scan(&keyTypeIndexExists)
 					assert.NoError(t, err)
-					assert.True(t, keyTypeIndexExists, "idx_tenant_configs_key_type must be restored")
+					assert.True(
+						t,
+						keyTypeIndexExists,
+						"idx_tenant_configs_key_type must be restored",
+					)
 
 					return nil
 				}
@@ -1150,6 +1190,111 @@ func TestSchemaMigrations(t *testing.T) {
 			target:    db.TenantTarget,
 			version:   31,
 		},
+		{
+			name:    "Should up tenant/00032_add_updated_at_to_workflow_task_view.sql",
+			target:  db.TenantTarget,
+			version: 32,
+		},
+		{
+			name:      "Should down tenant/00032_add_updated_at_to_workflow_task_view.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   32,
+		},
+		{
+			name:    "Should up tenant/00033_add_resource_labels_table.sql",
+			target:  db.TenantTarget,
+			version: 33,
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					// Table exists.
+					var tableExists bool
+					err := con.Raw(`
+						SELECT EXISTS (
+							SELECT 1 FROM information_schema.tables
+							WHERE table_name = 'resource_labels'
+						)
+					`).Scan(&tableExists).Error
+					assert.NoError(t, err)
+					assert.True(t, tableExists, "resource_labels table must exist")
+
+					// Unique-key index: duplicate (resource_type, resource_id, key) for a regular
+					// label must be rejected.
+					resourceID := uuid.New()
+					err = con.Transaction(func(tx *multitenancy.DB) error {
+						return tx.Exec(`
+							INSERT INTO resource_labels (id, resource_type, resource_id, key, value, created_at, updated_at)
+							VALUES (gen_random_uuid(), 'KEY', ?, 'env', 'prod',    now(), now()),
+							       (gen_random_uuid(), 'KEY', ?, 'env', 'staging', now(), now())
+						`, resourceID, resourceID).Error
+					})
+					assert.ErrorContains(
+						t,
+						err,
+						"idx_resource_labels_unique_key",
+						"duplicate (resource_type, resource_id, key) for a regular label must be rejected",
+					)
+
+					// Unique-tag index: exact duplicate (resource_type, resource_id, key, value)
+					// for a tag must be rejected.
+					kcID := uuid.New()
+					err = con.Transaction(func(tx *multitenancy.DB) error {
+						return tx.Exec(`
+							INSERT INTO resource_labels (id, resource_type, resource_id, key, value, created_at, updated_at)
+							VALUES (gen_random_uuid(), 'KEY_CONFIG', ?, 'system.tag', 'EU', now(), now()),
+							       (gen_random_uuid(), 'KEY_CONFIG', ?, 'system.tag', 'EU', now(), now())
+						`, kcID, kcID).Error
+					})
+					assert.ErrorContains(
+						t,
+						err,
+						"idx_resource_labels_unique_tag",
+						"duplicate (resource_type, resource_id, key, value) for a tag must be rejected",
+					)
+
+					// Two different tag values for the same resource must be allowed.
+					kcID2 := uuid.New()
+					err = con.Exec(`
+						INSERT INTO resource_labels (id, resource_type, resource_id, key, value, created_at, updated_at)
+						VALUES (gen_random_uuid(), 'KEY_CONFIG', ?, 'system.tag', 'EU',   now(), now()),
+						       (gen_random_uuid(), 'KEY_CONFIG', ?, 'system.tag', 'PROD', now(), now())
+					`, kcID2, kcID2).Error
+					assert.NoError(
+						t,
+						err,
+						"two different tag values for the same resource must be allowed",
+					)
+
+					return nil
+				}
+			},
+		},
+		{
+			name:      "Should down tenant/00033_add_resource_labels_table.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   33,
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var tableExists bool
+					err := con.Raw(`
+						SELECT EXISTS (
+							SELECT 1 FROM information_schema.tables
+							WHERE table_name = 'resource_labels'
+						)
+					`).Scan(&tableExists).Error
+					assert.NoError(t, err)
+					assert.False(
+						t,
+						tableExists,
+						"resource_labels table must be dropped by the down migration",
+					)
+					return nil
+				}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1215,7 +1360,9 @@ func setupDataMigration0001(t *testing.T) func(db *multitenancy.DB) error {
 
 		wfs := []*model.Workflow{
 			testutils.NewWorkflow(func(w *model.Workflow) {
-				w.ApproverGroupIDs = json.RawMessage(fmt.Sprintf(`["%s", "%s"]`, groupID1, groupID2))
+				w.ApproverGroupIDs = json.RawMessage(
+					fmt.Sprintf(`["%s", "%s"]`, groupID1, groupID2),
+				)
 				w.InitiatorID = "user-1"
 			}),
 			testutils.NewWorkflow(func(w *model.Workflow) {
@@ -1237,22 +1384,55 @@ func assertDataMigration0001(t *testing.T) func(db *multitenancy.DB) error {
 
 	return func(db *multitenancy.DB) error {
 		var count int
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups`).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups`).Scan(&count).Error,
+		)
 		assert.Equal(t, 3, count)
 
 		var workflow1ID string
-		assert.NoError(t, db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-1'`).Scan(&workflow1ID).Error)
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow1ID).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-1'`).
+				Scan(&workflow1ID).
+				Error,
+		)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow1ID).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 2, count)
 
 		var workflow2ID string
-		assert.NoError(t, db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-2'`).Scan(&workflow2ID).Error)
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow2ID).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-2'`).
+				Scan(&workflow2ID).
+				Error,
+		)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow2ID).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 1, count)
 
 		var workflow3ID string
-		assert.NoError(t, db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-3'`).Scan(&workflow3ID).Error)
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow3ID).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT id FROM workflows WHERE initiator_id = 'user-3'`).
+				Scan(&workflow3ID).
+				Error,
+		)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM workflow_approver_groups WHERE workflow_id = ?`, workflow3ID).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 0, count)
 
 		return nil
@@ -1264,10 +1444,14 @@ func setupDataMigration0002(t *testing.T) func(db *multitenancy.DB) error {
 	return func(db *multitenancy.DB) error {
 		// Single WORKFLOW_CONFIG row with all fields out of bounds.
 		// key is the PRIMARY KEY so only one row per key is allowed.
-		err := db.Exec(`INSERT INTO tenant_configs (key, value) VALUES ('WORKFLOW_CONFIG', '{"minimumApprovals": 1, "retentionPeriodDays": 31, "maxExpiryPeriodDays": 8}'::jsonb)`).Error
+		err := db.Exec(
+			`INSERT INTO tenant_configs (key, value) VALUES ('WORKFLOW_CONFIG', '{"minimumApprovals": 1, "retentionPeriodDays": 31, "maxExpiryPeriodDays": 8}'::jsonb)`,
+		).Error
 		assert.NoError(t, err)
 		// Non-WORKFLOW_CONFIG row should not be touched by the migration.
-		err = db.Exec(`INSERT INTO tenant_configs (key, value) VALUES ('OTHER_CONFIG', '{"minimumApprovals": 1}'::jsonb)`).Error
+		err = db.Exec(
+			`INSERT INTO tenant_configs (key, value) VALUES ('OTHER_CONFIG', '{"minimumApprovals": 1}'::jsonb)`,
+		).Error
 		assert.NoError(t, err)
 		return nil
 	}
@@ -1288,14 +1472,18 @@ func assertDataMigration0002(t *testing.T) func(db *multitenancy.DB) error {
 		}
 		for _, c := range cases {
 			var got int
-			err := db.Raw(`SELECT (value->>?)::int FROM tenant_configs WHERE key = 'WORKFLOW_CONFIG'`, c.field).Scan(&got).Error
+			err := db.Raw(`SELECT (value->>?)::int FROM tenant_configs WHERE key = 'WORKFLOW_CONFIG'`, c.field).
+				Scan(&got).
+				Error
 			assert.NoError(t, err)
 			assert.Equal(t, c.want, got, c.desc)
 		}
 
 		// non-WORKFLOW_CONFIG row should be untouched
 		var count int
-		err := db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE key = 'OTHER_CONFIG' AND (value->>'minimumApprovals')::int = 1`).Scan(&count).Error
+		err := db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE key = 'OTHER_CONFIG' AND (value->>'minimumApprovals')::int = 1`).
+			Scan(&count).
+			Error
 		assert.NoError(t, err)
 		assert.Equal(t, 1, count, "non-WORKFLOW_CONFIG row should not be touched")
 		return nil
@@ -1322,7 +1510,9 @@ func assertDataMigration0003(t *testing.T) func(db *multitenancy.DB) error {
 		assert.Equal(t, "loc-1", locality)
 
 		var hasLegacyShape bool
-		err = db.Raw(`SELECT value::jsonb ? 'localityId' FROM tenant_configs WHERE "key" = 'DEFAULT_KEYSTORE'`).Scan(&hasLegacyShape).Error
+		err = db.Raw(`SELECT value::jsonb ? 'localityId' FROM tenant_configs WHERE "key" = 'DEFAULT_KEYSTORE'`).
+			Scan(&hasLegacyShape).
+			Error
 		assert.NoError(t, err)
 		assert.False(t, hasLegacyShape, "flat keystore shape must be rewritten to nested")
 		return nil
@@ -1342,7 +1532,9 @@ func assertDataMigration0003Down(t *testing.T) func(db *multitenancy.DB) error {
 	t.Helper()
 	return func(db *multitenancy.DB) error {
 		var locality string
-		err := db.Raw(`SELECT value::jsonb ->> 'localityId' FROM tenant_configs WHERE "key" = 'DEFAULT_KEYSTORE'`).Scan(&locality).Error
+		err := db.Raw(`SELECT value::jsonb ->> 'localityId' FROM tenant_configs WHERE "key" = 'DEFAULT_KEYSTORE'`).
+			Scan(&locality).
+			Error
 		assert.NoError(t, err)
 		assert.Equal(t, "loc-1", locality, "repair down must restore the flat keystore shape")
 		return nil
@@ -1365,26 +1557,56 @@ func assertDataMigration0004(t *testing.T) func(db *multitenancy.DB) error {
 	return func(db *multitenancy.DB) error {
 		var count int
 
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'workflow'`).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'workflow'`).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 5, count, "all 5 workflow keys must be flattened")
 
 		var enabled string
-		assert.NoError(t, db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'enabled'`).Scan(&enabled).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'enabled'`).
+				Scan(&enabled).
+				Error,
+		)
 		assert.Equal(t, "true", enabled)
 
 		var minApprovals string
-		assert.NoError(t, db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'minimum_approvals'`).Scan(&minApprovals).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'minimum_approvals'`).
+				Scan(&minApprovals).
+				Error,
+		)
 		assert.Equal(t, "2", minApprovals)
 
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'default_keystore'`).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE "type" = 'default_keystore'`).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 2, count, "locality_id and common_name must be flattened")
 
 		var locality string
-		assert.NoError(t, db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'default_keystore' AND "key" = 'locality_id'`).Scan(&locality).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT value_text FROM tenant_configs WHERE "type" = 'default_keystore' AND "key" = 'locality_id'`).
+				Scan(&locality).
+				Error,
+		)
 		assert.Equal(t, "loc-1", locality)
 
 		// Legacy blobs are preserved as a read-time fallback for unmigrated tenants.
-		assert.NoError(t, db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE length("type") = 0`).Scan(&count).Error)
+		assert.NoError(
+			t,
+			db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE length("type") = 0`).
+				Scan(&count).
+				Error,
+		)
 		assert.Equal(t, 2, count, "legacy blobs must remain")
 		return nil
 	}
@@ -1405,7 +1627,9 @@ func assertDataMigration0004Down(t *testing.T) func(db *multitenancy.DB) error {
 	t.Helper()
 	return func(db *multitenancy.DB) error {
 		var count int
-		err := db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE length("type") > 0`).Scan(&count).Error
+		err := db.Raw(`SELECT COUNT(*) FROM tenant_configs WHERE length("type") > 0`).
+			Scan(&count).
+			Error
 		assert.NoError(t, err)
 		assert.Equal(t, 0, count, "flatten down must remove flat rows")
 		return nil
@@ -1522,7 +1746,8 @@ func setupDataMigration0005SystemLink(t *testing.T) func(db *multitenancy.DB) er
 		return db.Exec(
 			`INSERT INTO workflows (created_at, updated_at, id, state, initiator_id, artifact_type, artifact_id, action_type, parameters)
 			 VALUES (now(), now(), gen_random_uuid(), 'INITIAL', 'u', 'SYSTEM', ?, 'LINK', ?)`,
-			sysID, kcID.String(),
+			sysID,
+			kcID.String(),
 		).Error
 	}
 }
@@ -1551,12 +1776,16 @@ func setupDataMigration0005Down(t *testing.T) func(db *multitenancy.DB) error {
 		}
 		return db.Exec(
 			`INSERT INTO workflow_key_configurations (id, workflow_id, key_configuration_id) VALUES (gen_random_uuid(), ?, ?)`,
-			wfID, kcID,
+			wfID,
+			kcID,
 		).Error
 	}
 }
 
-func assertWorkflowKeyConfigCount(want int, msg string) func(t *testing.T) func(db *multitenancy.DB) error {
+func assertWorkflowKeyConfigCount(
+	want int,
+	msg string,
+) func(t *testing.T) func(db *multitenancy.DB) error {
 	return func(t *testing.T) func(db *multitenancy.DB) error {
 		t.Helper()
 		return func(db *multitenancy.DB) error {
@@ -1566,6 +1795,91 @@ func assertWorkflowKeyConfigCount(want int, msg string) func(t *testing.T) func(
 			assert.Equal(t, want, count, msg)
 			return nil
 		}
+	}
+}
+
+func setupDataMigration0009Tags(t *testing.T) func(db *multitenancy.DB) error {
+	t.Helper()
+	return func(db *multitenancy.DB) error {
+		return db.Exec(
+			`INSERT INTO tags (id, "values") VALUES (?, '["EU","PROD"]'::jsonb)`,
+			uuid.New(),
+		).Error
+	}
+}
+
+func assertDataMigration0009Tags(t *testing.T) func(db *multitenancy.DB) error {
+	t.Helper()
+	return func(db *multitenancy.DB) error {
+		var count int
+		err := db.Raw(`
+			SELECT COUNT(*) FROM resource_labels
+			WHERE resource_type = 'KEY_CONFIG' AND key = 'system.tag'
+		`).Scan(&count).Error
+		assert.NoError(t, err)
+		assert.Equal(
+			t,
+			2,
+			count,
+			"each element of the JSONB array must become a separate resource_labels row",
+		)
+		return nil
+	}
+}
+
+func setupDataMigration0009KeyLabels(t *testing.T) func(db *multitenancy.DB) error {
+	t.Helper()
+	return func(db *multitenancy.DB) error {
+		groupID := uuid.New()
+		if err := db.Exec(
+			`INSERT INTO "group" (id, name, description, role, iam_identifier) VALUES (?, 'g', 'd', 'r', ?)`,
+			groupID, groupID.String(),
+		).Error; err != nil {
+			return err
+		}
+
+		kcID := uuid.New()
+		if err := db.Exec(
+			`INSERT INTO key_configurations (created_at, updated_at, id, name, admin_group_id, creator_id)
+			 VALUES (now(), now(), ?, 'kc', ?, 'u')`,
+			kcID, groupID,
+		).Error; err != nil {
+			return err
+		}
+
+		keyID := uuid.New()
+		if err := db.Exec(
+			`INSERT INTO keys (created_at, updated_at, id, key_configuration_id, name, key_type, algorithm, provider, region, state)
+			 VALUES (now(), now(), ?, ?, 'k', 'BYOK', 'AES256', 'p', 'r', 'ENABLED')`,
+			keyID, kcID,
+		).Error; err != nil {
+			return err
+		}
+
+		return db.Exec(
+			`INSERT INTO key_labels (id, resource_id, key, value, created_at, updated_at)
+			 VALUES (gen_random_uuid(), ?, 'env', 'prod', now(), now())`,
+			keyID,
+		).Error
+	}
+}
+
+func assertDataMigration0009KeyLabels(t *testing.T) func(db *multitenancy.DB) error {
+	t.Helper()
+	return func(db *multitenancy.DB) error {
+		var count int
+		err := db.Raw(`
+			SELECT COUNT(*) FROM resource_labels
+			WHERE resource_type = 'KEY' AND key = 'env' AND value = 'prod'
+		`).Scan(&count).Error
+		assert.NoError(t, err)
+		assert.Equal(
+			t,
+			1,
+			count,
+			"key_labels row must be copied to resource_labels with resource_type='KEY'",
+		)
+		return nil
 	}
 }
 
@@ -1685,7 +1999,12 @@ func TestDataMigrations(t *testing.T) {
 						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_expiry_period_days'`,
 					).Scan(&value).Error
 					assert.NoError(t, err)
-					assert.Equal(t, "7", value, "zero value must be clamped to MaxAllowedExpiryPeriodDays")
+					assert.Equal(
+						t,
+						"7",
+						value,
+						"zero value must be clamped to MaxAllowedExpiryPeriodDays",
+					)
 					return nil
 				}
 			},
@@ -1801,7 +2120,9 @@ func TestDataMigrations(t *testing.T) {
 						Value string `gorm:"column:value_text"`
 					}
 					var rows []row
-					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).Scan(&rows).Error
+					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).
+						Scan(&rows).
+						Error
 					assert.NoError(t, err)
 					byKey := make(map[string]string, len(rows))
 					for _, r := range rows {
@@ -1812,7 +2133,12 @@ func TestDataMigrations(t *testing.T) {
 					assert.Equal(t, "role-arn-1", byKey["role_mgmt/access_data/roleArn"])
 					assert.Equal(t, "Region A", byKey["supported_region/region-a/name"])
 					for k := range byKey {
-						assert.NotContains(t, k, "crypto/", "null crypto_access_data must produce no crypto/ rows")
+						assert.NotContains(
+							t,
+							k,
+							"crypto/",
+							"null crypto_access_data must produce no crypto/ rows",
+						)
 					}
 					return nil
 				}
@@ -1845,7 +2171,9 @@ func TestDataMigrations(t *testing.T) {
 						Value string `gorm:"column:value_text"`
 					}
 					var rows []row
-					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).Scan(&rows).Error
+					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).
+						Scan(&rows).
+						Error
 					assert.NoError(t, err)
 					byKey := make(map[string]string, len(rows))
 					for _, r := range rows {
@@ -1854,7 +2182,12 @@ func TestDataMigrations(t *testing.T) {
 					assert.Equal(t, "loc-1", byKey["role_mgmt/locality_id"])
 					assert.Equal(t, "Region A", byKey["supported_region/region-a/name"])
 					for k := range byKey {
-						assert.NotContains(t, k, "role_mgmt/access_data/", "null management_access_data must produce no role_mgmt/access_data/ rows")
+						assert.NotContains(
+							t,
+							k,
+							"role_mgmt/access_data/",
+							"null management_access_data must produce no role_mgmt/access_data/ rows",
+						)
 					}
 					return nil
 				}
@@ -1887,7 +2220,9 @@ func TestDataMigrations(t *testing.T) {
 						Value string `gorm:"column:value_text"`
 					}
 					var rows []row
-					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).Scan(&rows).Error
+					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).
+						Scan(&rows).
+						Error
 					assert.NoError(t, err)
 					byKey := make(map[string]string, len(rows))
 					for _, r := range rows {
@@ -1896,7 +2231,12 @@ func TestDataMigrations(t *testing.T) {
 					assert.Equal(t, "loc-key", byKey["key_mgmt/locality_id"])
 					assert.Equal(t, "cn-key", byKey["key_mgmt/common_name"])
 					for k := range byKey {
-						assert.NotContains(t, k, "key_mgmt/access_data/", "null key_management_config.accessData must produce no key_mgmt/access_data/ rows")
+						assert.NotContains(
+							t,
+							k,
+							"key_mgmt/access_data/",
+							"null key_management_config.accessData must produce no key_mgmt/access_data/ rows",
+						)
 					}
 					return nil
 				}
@@ -1929,7 +2269,9 @@ func TestDataMigrations(t *testing.T) {
 						Value string `gorm:"column:value_text"`
 					}
 					var rows []row
-					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).Scan(&rows).Error
+					err := db.Raw(`SELECT "key", value_text FROM tenant_configs WHERE "type" = 'default_keystore'`).
+						Scan(&rows).
+						Error
 					assert.NoError(t, err)
 					byKey := make(map[string]string, len(rows))
 					for _, r := range rows {
@@ -1937,7 +2279,12 @@ func TestDataMigrations(t *testing.T) {
 					}
 					assert.Equal(t, "/CN=cert", byKey["crypto/landscape-a/subject"])
 					for k := range byKey {
-						assert.NotContains(t, k, "crypto/landscape-a/access_data/", "null crypto accessData must produce no access_data/ rows")
+						assert.NotContains(
+							t,
+							k,
+							"crypto/landscape-a/access_data/",
+							"null crypto accessData must produce no access_data/ rows",
+						)
 					}
 					return nil
 				}
@@ -1997,7 +2344,9 @@ func TestDataMigrations(t *testing.T) {
 							Value:  string(certBytes),
 						},
 					},
-					Certificates: config.Certificates{ValidityDays: config.MinCertificateValidityDays},
+					Certificates: config.Certificates{
+						ValidityDays: config.MinCertificateValidityDays,
+					},
 					KeystorePool: config.KeystorePool{
 						SupportedRegions: []config.Region{
 							{
@@ -2048,7 +2397,10 @@ func TestDataMigrations(t *testing.T) {
 					).Scan(&tenantID).Error; err != nil {
 						return err
 					}
-					wantSubject := model.NewClientCertificate(cryptoCerts[0], tenantID).Subject.String()
+					wantSubject := model.NewClientCertificate(
+						cryptoCerts[0],
+						tenantID,
+					).Subject.String()
 
 					var raw []byte
 					if err := db.Raw(`SELECT crypto_access_data FROM keys WHERE name = 'k1'`).Scan(&raw).Error; err != nil {
@@ -2125,7 +2477,12 @@ func TestDataMigrations(t *testing.T) {
 
 					// New keys must exist with the original values.
 					assert.Equal(t, "2", byKey["required_approvals"])
-					assert.Equal(t, "2", byKey["min_allowed_approvals"], "min_allowed_approvals copied from minimum_approvals")
+					assert.Equal(
+						t,
+						"2",
+						byKey["min_allowed_approvals"],
+						"min_allowed_approvals copied from minimum_approvals",
+					)
 					assert.Equal(t, "5", byKey["max_allowed_approvals"])
 					assert.Equal(t, "7", byKey["min_allowed_retention_period_days"])
 					assert.Equal(t, "30", byKey["max_allowed_retention_period_days"])
@@ -2255,7 +2612,12 @@ func TestDataMigrations(t *testing.T) {
 					}
 
 					// Old key gone; new key present with clamped value.
-					assert.NotContains(t, byKey, "max_expiry_period_days", "old key must be renamed away")
+					assert.NotContains(
+						t,
+						byKey,
+						"max_expiry_period_days",
+						"old key must be renamed away",
+					)
 					assert.Equal(t, "7", byKey["max_allowed_expiry_period_days"],
 						"zero value must be clamped to MaxAllowedExpiryPeriodDays")
 					return nil
@@ -2291,7 +2653,12 @@ func TestDataMigrations(t *testing.T) {
 						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_allowed_expiry_period_days'`,
 					).Scan(&value).Error
 					assert.NoError(t, err)
-					assert.Equal(t, "7", value, "above-max value must be clamped to MaxAllowedExpiryPeriodDays on rename")
+					assert.Equal(
+						t,
+						"7",
+						value,
+						"above-max value must be clamped to MaxAllowedExpiryPeriodDays on rename",
+					)
 					return nil
 				}
 			},
@@ -2325,7 +2692,12 @@ func TestDataMigrations(t *testing.T) {
 						`SELECT value FROM tenant_configs WHERE "type" = 'workflow' AND "key" = 'max_allowed_expiry_period_days'`,
 					).Scan(&value).Error
 					assert.NoError(t, err)
-					assert.Equal(t, "7", value, "non-numeric value must be clamped to MaxAllowedExpiryPeriodDays on rename")
+					assert.Equal(
+						t,
+						"7",
+						value,
+						"non-numeric value must be clamped to MaxAllowedExpiryPeriodDays on rename",
+					)
 					return nil
 				}
 			},
@@ -2400,20 +2772,26 @@ func TestDataMigrations(t *testing.T) {
 			schemaVersion: new(int64(26)), // before schema 27 that creates the table
 		},
 		{
-			name:            "Should populate workflow_key_configurations from KEY_CONFIGURATION workflows",
-			target:          db.TenantTarget,
-			version:         8,
-			schemaVersion:   new(int64(27)),
-			setupData:       setupDataMigration0005KeyConfiguration,
-			assertMigration: assertWorkflowKeyConfigCount(1, "one row must be inserted for the KEY_CONFIGURATION workflow"),
+			name:          "Should populate workflow_key_configurations from KEY_CONFIGURATION workflows",
+			target:        db.TenantTarget,
+			version:       8,
+			schemaVersion: new(int64(27)),
+			setupData:     setupDataMigration0005KeyConfiguration,
+			assertMigration: assertWorkflowKeyConfigCount(
+				1,
+				"one row must be inserted for the KEY_CONFIGURATION workflow",
+			),
 		},
 		{
-			name:            "Should populate workflow_key_configurations from KEY workflows",
-			target:          db.TenantTarget,
-			version:         8,
-			schemaVersion:   new(int64(27)),
-			setupData:       setupDataMigration0005Key,
-			assertMigration: assertWorkflowKeyConfigCount(1, "one row must be inserted for the KEY workflow"),
+			name:          "Should populate workflow_key_configurations from KEY workflows",
+			target:        db.TenantTarget,
+			version:       8,
+			schemaVersion: new(int64(27)),
+			setupData:     setupDataMigration0005Key,
+			assertMigration: assertWorkflowKeyConfigCount(
+				1,
+				"one row must be inserted for the KEY workflow",
+			),
 		},
 		{
 			name:          "Should populate workflow_key_configurations from SYSTEM UNLINK/SWITCH workflows with key_configuration_id",
@@ -2422,24 +2800,64 @@ func TestDataMigrations(t *testing.T) {
 			schemaVersion: new(int64(27)),
 			setupData:     setupDataMigration0005SystemUnlinkSwitch,
 			// Each workflow gets one row (ON CONFLICT prevents duplicates even if SWITCH appears in both queries)
-			assertMigration: assertWorkflowKeyConfigCount(2, "one row per SYSTEM UNLINK/SWITCH workflow"),
+			assertMigration: assertWorkflowKeyConfigCount(
+				2,
+				"one row per SYSTEM UNLINK/SWITCH workflow",
+			),
 		},
 		{
-			name:            "Should populate workflow_key_configurations from SYSTEM LINK/SWITCH workflows with parameters uuid",
-			target:          db.TenantTarget,
-			version:         8,
-			schemaVersion:   new(int64(27)),
-			setupData:       setupDataMigration0005SystemLink,
-			assertMigration: assertWorkflowKeyConfigCount(1, "one row must be inserted for the SYSTEM LINK workflow"),
+			name:          "Should populate workflow_key_configurations from SYSTEM LINK/SWITCH workflows with parameters uuid",
+			target:        db.TenantTarget,
+			version:       8,
+			schemaVersion: new(int64(27)),
+			setupData:     setupDataMigration0005SystemLink,
+			assertMigration: assertWorkflowKeyConfigCount(
+				1,
+				"one row must be inserted for the SYSTEM LINK workflow",
+			),
 		},
 		{
-			name:            "Should migrate down 00008 — clears workflow_key_configurations rows",
+			name:          "Should migrate down 00008 — clears workflow_key_configurations rows",
+			target:        db.TenantTarget,
+			version:       8,
+			schemaVersion: new(int64(27)),
+			downgrade:     true,
+			setupData:     setupDataMigration0005Down,
+			assertMigration: assertWorkflowKeyConfigCount(
+				0,
+				"down migration must delete all workflow_key_configurations rows",
+			),
+		},
+		{
+			// resource_labels table (schema 00033) hasn't been created yet — migration must return nil without error.
+			name:          "Should skip data migration 00009 if resource_labels table does not exist",
+			target:        db.TenantTarget,
+			version:       9,
+			schemaVersion: new(int64(32)),
+		},
+		{
+			name:            "Should copy tags JSONB array to resource_labels",
 			target:          db.TenantTarget,
-			version:         8,
-			schemaVersion:   new(int64(27)),
-			downgrade:       true,
-			setupData:       setupDataMigration0005Down,
-			assertMigration: assertWorkflowKeyConfigCount(0, "down migration must delete all workflow_key_configurations rows"),
+			version:         9,
+			schemaVersion:   new(int64(33)),
+			setupData:       setupDataMigration0009Tags,
+			assertMigration: assertDataMigration0009Tags,
+		},
+		{
+			name:            "Should copy key_labels rows to resource_labels",
+			target:          db.TenantTarget,
+			version:         9,
+			schemaVersion:   new(int64(33)),
+			setupData:       setupDataMigration0009KeyLabels,
+			assertMigration: assertDataMigration0009KeyLabels,
+		},
+		{
+			// downMigrateLabelsAndTags is intentionally a no-op — just verify it returns no error.
+			name:          "Should migrate down 00009 — no-op",
+			target:        db.TenantTarget,
+			version:       9,
+			schemaVersion: new(int64(33)),
+			downgrade:     true,
 		},
 	}
 	for _, tt := range tests {

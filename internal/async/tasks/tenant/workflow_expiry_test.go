@@ -128,7 +128,8 @@ func setupWorkflowExpiry(t *testing.T) (*manager.WorkflowManager, repo.Repo, str
 	tenantConfigManager := manager.NewTenantConfigManager(r, svcRegistry, nil, certManager, nil, nil)
 	cmkAuditor := auditor.New(t.Context(), cfg)
 	userManager := manager.NewUserManager(r, cmkAuditor)
-	tagManager := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagManager := manager.NewTagManager(rlm)
 	keyConfigManager := manager.NewKeyConfigManager(r, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 	groupManager := manager.NewGroupManager(r, svcRegistry, userManager)
 
@@ -139,7 +140,7 @@ func setupWorkflowExpiry(t *testing.T) (*manager.WorkflowManager, repo.Repo, str
 	)
 
 	keyManager := manager.NewKeyManager(r, svcRegistry, tenantConfigManager, keyConfigManager,
-		userManager, certManager, nil, cmkAuditor, nil, nil, nil)
+		userManager, certManager, nil, cmkAuditor, nil, nil, nil, rlm)
 	wm := manager.NewWorkflowManager(r, svcRegistry, keyManager, keyConfigManager, systemManager,
 		groupManager, userManager, nil, tenantConfigManager, cfg)
 

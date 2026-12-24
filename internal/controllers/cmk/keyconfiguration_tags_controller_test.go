@@ -1,11 +1,11 @@
 package cmk_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/openkcm/common-sdk/pkg/auth"
 	"github.com/stretchr/testify/assert"
 
@@ -41,19 +41,24 @@ func TestGetTagsForKeyConfiguration(t *testing.T) {
 	r := sql.NewRepository(db)
 
 	tags := []string{"tag1", "tag2"}
-	bytes, err := json.Marshal(tags)
-	assert.NoError(t, err)
 
 	authClient := testutils.NewAuthClient(ctx, t, r, testutils.WithKeyAdminRole())
 
 	keyConfig := testutils.NewKeyConfig(func(*model.KeyConfiguration) {},
 		testutils.WithAuthBusinessUserDataKC(authClient))
 
-	tag := testutils.NewTag(func(t *model.Tag) {
-		t.ID = keyConfig.ID
-		t.Values = bytes
-	})
-	testutils.CreateTestEntities(ctx, t, r, keyConfig, tag)
+	tagEntities := make([]repo.Resource, 0, 1+len(tags))
+	tagEntities = append(tagEntities, keyConfig)
+	for _, v := range tags {
+		tagEntities = append(tagEntities, &model.ResourceLabel{
+			ID:           uuid.New(),
+			ResourceType: model.ResourceTypeKeyConfig,
+			ResourceID:   keyConfig.ID,
+			Key:          model.SystemTagKey,
+			Value:        v,
+		})
+	}
+	testutils.CreateTestEntities(ctx, t, r, tagEntities...)
 
 	clientData := &auth.ClientData{
 		Identifier: authClient.Identifier,
@@ -188,14 +193,18 @@ func TestAddTagsToKeyConfiguration(t *testing.T) {
 			assert.Equal(t, tt.expectedStatus, w.Code)
 
 			if tt.expectedStatus == http.StatusNoContent {
-				tag := &model.Tag{ID: keyConfig.ID}
-
-				_, err := r.First(ctx, tag, *repo.NewQuery())
+				var rls []*model.ResourceLabel
+				err := r.List(ctx, model.ResourceLabel{}, &rls, *repo.NewQuery().Where(
+					repo.NewCompositeKeyGroup(
+						repo.NewCompositeKey().Where(repo.ResourceIDField, keyConfig.ID),
+					),
+				))
 				assert.NoError(t, err)
 
-				resTags := []string{}
-				err = json.Unmarshal(tag.Values, &resTags)
-				assert.NoError(t, err)
+				resTags := make([]string, 0, len(rls))
+				for _, rl := range rls {
+					resTags = append(resTags, rl.Value)
+				}
 				assert.ElementsMatch(t, tt.expectedTagValues, resTags)
 			}
 		})

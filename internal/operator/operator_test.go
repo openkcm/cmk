@@ -118,7 +118,8 @@ func createManagers(
 
 	cm := manager.NewCertificateManager(ctx, authzRepo, svcRegistry, cfg)
 	um := manager.NewUserManager(authzRepo, cmkAuditor)
-	tagm := manager.NewTagManager(r)
+	rlm := manager.NewResourceLabelManager(r)
+	tagm := manager.NewTagManager(rlm)
 	kcm := manager.NewKeyConfigManager(authzRepo, cm, um, tagm, cmkAuditor, nil, cfg, nil)
 
 	sys := manager.NewSystemManager(
@@ -147,6 +148,7 @@ func createManagers(
 		nil,
 		nil,
 		nil,
+		rlm,
 	)
 
 	migrator, err := db.NewMigrator(r, cfg)

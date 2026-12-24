@@ -60,12 +60,13 @@ func TestKeystoreRenew_AuthzPolicy(t *testing.T) {
 	newRenewHandler := func(ps serviceapi.Registry) async.TenantTaskHandler {
 		userManager := manager.NewUserManager(authzRepo, cmkAuditor)
 		certManager := manager.NewCertificateManager(t.Context(), authzRepo, ps, cfg)
-		tagManager := manager.NewTagManager(authzRepo)
+		rlm := manager.NewResourceLabelManager(authzRepo)
+		tagManager := manager.NewTagManager(rlm)
 		tenantConfigManager := manager.NewTenantConfigManager(authzRepo, ps, cfg, certManager, nil, nil)
 		keyConfigManager := manager.NewKeyConfigManager(authzRepo, certManager, userManager, tagManager, cmkAuditor, eventFactory, cfg, nil)
 		keyManager := manager.NewKeyManager(
 			authzRepo, ps, tenantConfigManager, keyConfigManager,
-			userManager, certManager, eventFactory, cmkAuditor, nil, nil, nil,
+			userManager, certManager, eventFactory, cmkAuditor, nil, nil, nil, rlm,
 		)
 		return tenantTask.NewKeystoreRenew(keyManager, authzRepo)
 	}

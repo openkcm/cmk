@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/openkcm/cmk/internal/manager"
 	"github.com/openkcm/cmk/internal/model"
@@ -23,19 +24,15 @@ func TestGetKeyLabels(t *testing.T) {
 	r := sql.NewRepository(db)
 
 	keyID := uuid.New()
-	key := testutils.NewKey(func(k *model.Key) {
-		k.ID = keyID
-		k.KeyLabels = []model.KeyLabel{
-			*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-				l.ResourceID = keyID
-			}),
-			*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-				l.ResourceID = keyID
-			}),
-		}
-	})
+	key := testutils.NewKey(func(k *model.Key) { k.ID = keyID })
 	key2 := testutils.NewKey(func(_ *model.Key) {})
 	testutils.CreateTestEntities(ctx, t, r, key, key2)
+
+	seedLabels := []*model.KeyLabel{
+		{ID: uuid.New(), Key: "env", Value: "production", ResourceID: keyID},
+		{ID: uuid.New(), Key: "region", Value: "eu-1", ResourceID: keyID},
+	}
+	require.NoError(t, m.CreateOrUpdateLabel(ctx, keyID, seedLabels))
 
 	t.Run("Should get key labels", func(t *testing.T) {
 		labels, count, err := m.GetKeyLabels(
@@ -44,12 +41,11 @@ func TestGetKeyLabels(t *testing.T) {
 			repo.Pagination{Count: true},
 		)
 		assert.NoError(t, err)
-
-		for i := range labels {
-			assert.Equal(t, key.KeyLabels[i].ResourceID, labels[i].ResourceID)
+		assert.Len(t, labels, 2)
+		assert.Equal(t, 2, count)
+		for _, l := range labels {
+			assert.Equal(t, keyID, l.ResourceID)
 		}
-
-		assert.Equal(t, len(key.KeyLabels), count)
 	})
 
 	t.Run("Should error getting key labels on invalid key", func(t *testing.T) {
@@ -95,7 +91,8 @@ func TestCreateOrUpdateLabel(t *testing.T) {
 		assert.NoError(t, err)
 
 		for i := range labels {
-			assert.Equal(t, expected[i].BaseLabel, labels[i].BaseLabel)
+			assert.Equal(t, expected[i].Key, labels[i].Key)
+			assert.Equal(t, expected[i].Value, labels[i].Value)
 		}
 	})
 	t.Run("Should update labels", func(t *testing.T) {
@@ -143,31 +140,26 @@ func TestDeleteKeyLabel(t *testing.T) {
 	r := sql.NewRepository(db)
 
 	keyID := uuid.New()
-	key := testutils.NewKey(func(k *model.Key) {
-		k.ID = keyID
-		k.KeyLabels = []model.KeyLabel{
-			*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-				l.ResourceID = keyID
-			}),
-			*testutils.NewKeyLabel(func(l *model.KeyLabel) {
-				l.ResourceID = keyID
-			}),
-		}
-	})
-
+	key := testutils.NewKey(func(k *model.Key) { k.ID = keyID })
 	testutils.CreateTestEntities(ctx, t, r, key)
+
+	const labelA = "env"
+	const labelB = "region"
+	seedLabels := []*model.KeyLabel{
+		{ID: uuid.New(), Key: labelA, Value: "production", ResourceID: keyID},
+		{ID: uuid.New(), Key: labelB, Value: "eu-1", ResourceID: keyID},
+	}
+	require.NoError(t, m.CreateOrUpdateLabel(ctx, keyID, seedLabels))
+
 	t.Run("Should delete label", func(t *testing.T) {
-		ok, err := m.DeleteLabel(ctx, key.ID, key.KeyLabels[0].Key)
+		ok, err := m.DeleteLabel(ctx, key.ID, labelA)
 		assert.NoError(t, err)
 		assert.True(t, ok)
 
-		labels, _, err := m.GetKeyLabels(
-			ctx,
-			key.ID,
-			repo.Pagination{},
-		)
+		labels, _, err := m.GetKeyLabels(ctx, key.ID, repo.Pagination{})
 		assert.NoError(t, err)
 		assert.Len(t, labels, 1)
+		assert.Equal(t, labelB, labels[0].Key)
 	})
 
 	t.Run("Should error on empty label name", func(t *testing.T) {
@@ -176,8 +168,8 @@ func TestDeleteKeyLabel(t *testing.T) {
 	})
 
 	t.Run("Should error invalid key id", func(t *testing.T) {
-		_, err := m.DeleteLabel(ctx, uuid.New(), key.KeyLabels[0].Key)
-		assert.ErrorIs(t, err, manager.ErrGetKeyIDDB)
+		_, err := m.DeleteLabel(ctx, uuid.New(), labelA)
+		assert.ErrorIs(t, err, manager.ErrGettingKeyByID)
 	})
 }
 
@@ -187,7 +179,8 @@ func setupTest(t *testing.T) (*multitenancy.DB, *manager.LabelManager, string) {
 	db, tenants, _ := testutils.NewTestDB(t, testutils.TestDBConfig{})
 
 	r := sql.NewRepository(db)
-	labelManager := manager.NewLabelManager(r)
+	resourceLabelManager := manager.NewResourceLabelManager(r)
+	labelManager := manager.NewLabelManager(r, resourceLabelManager)
 
 	return db, labelManager, tenants[0]
 }

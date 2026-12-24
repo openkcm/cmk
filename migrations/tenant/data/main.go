@@ -44,5 +44,10 @@ func GetMigrations() []*goose.Migration {
 			&goose.GoFunc{RunTx: upWorkflowKeyConfigurationsTable},
 			&goose.GoFunc{RunTx: downWorkflowKeyConfigurationsTable},
 		),
+		goose.NewGoMigration(
+			9,
+			&goose.GoFunc{RunTx: upMigrateLabelsAndTags},
+			&goose.GoFunc{RunTx: downMigrateLabelsAndTags},
+		),
 	}
 }
