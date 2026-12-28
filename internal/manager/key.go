@@ -487,7 +487,10 @@ func (km *KeyManager) ImportKeyMaterial(
 			return errs.Wrap(ErrUpdateKeyDB, innerErr)
 		}
 
-		_, innerErr = km.repo.Delete(ctx, &model.ImportParams{KeyID: keyID}, *repo.NewQuery())
+		query := repo.NewQuery().Where(repo.NewCompositeKeyGroup(
+			repo.NewCompositeKey().Where(repo.KeyIDField, keyID).Where(repo.ReplicaKeyIDField, repo.Null),
+		))
+		_, innerErr = km.repo.Delete(ctx, &model.ImportParams{}, *query)
 		if innerErr != nil {
 			return errs.Wrap(ErrDeleteImportParamsDB, innerErr)
 		}
@@ -1556,6 +1559,9 @@ func (km *KeyManager) fetchImportParams(ctx context.Context, key *model.Key) (*m
 	importParams, err := BuildImportParamsFromAPI(key, importParamsResp)
 	if err != nil {
 		return nil, err
+	}
+	if key.ImportParams != nil {
+		importParams.ID = key.ImportParams.ID
 	}
 	// Set ImportParams in DB
 	err = km.repo.Transaction(ctx, func(ctx context.Context) error {

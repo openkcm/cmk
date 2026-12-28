@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	cmkapi "github.com/openkcm/cmk/internal/api/cmk/generated"
 	"github.com/openkcm/cmk/internal/manager"
@@ -43,6 +45,8 @@ func TestBuildImportParamsFromAPI(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 		assert.Equal(t, key.ID, result.KeyID)
+		assert.NotEqual(t, uuid.Nil, result.ID)
+		assert.Nil(t, result.ReplicaKeyID)
 		assert.Equal(t, publicKey, result.PublicKeyPEM)
 		assert.Equal(t, cmkapi.WrappingAlgorithmName(wrappingAlgorithm), result.WrappingAlg)
 		assert.Equal(t, cmkapi.WrappingAlgorithmHashFunction(hashFunction), result.HashFunction)
@@ -191,4 +195,21 @@ func TestBuildImportParamsFromAPI(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, result)
 	})
+}
+
+func TestBuildReplicaImportParamsFromAPI(t *testing.T) {
+	t.Parallel()
+
+	replica := &model.ReplicaKey{ID: uuid.New(), KeyID: uuid.New()}
+	response := &keymanagement.GetImportParametersResponse{ImportParameters: map[string]any{
+		"publicKey":         "replica-public-key",
+		"wrappingAlgorithm": string(cmkapi.WrappingAlgorithmNameCKMRSAAESKEYWRAP),
+		"hashFunction":      string(cmkapi.WrappingAlgorithmHashFunctionSHA256),
+		"providerParams":    "replica-token",
+	}}
+	params, err := manager.BuildReplicaImportParamsFromAPI(replica, response)
+	require.NoError(t, err)
+	assert.NotEqual(t, uuid.Nil, params.ID)
+	assert.Equal(t, replica.KeyID, params.KeyID)
+	assert.Equal(t, &replica.ID, params.ReplicaKeyID)
 }

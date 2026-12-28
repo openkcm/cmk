@@ -15,7 +15,9 @@ import (
 type ImportParams struct {
 	AutoTimeModel
 
-	KeyID              uuid.UUID                            `gorm:"type:uuid;primaryKey"`
+	ID                 uuid.UUID                            `gorm:"type:uuid;primaryKey"`
+	KeyID              uuid.UUID                            `gorm:"type:uuid;not null"`
+	ReplicaKeyID       *uuid.UUID                           `gorm:"type:uuid"`
 	WrappingAlg        cmkapi.WrappingAlgorithmName         `gorm:"type:varchar(50);not null"`
 	HashFunction       cmkapi.WrappingAlgorithmHashFunction `gorm:"type:varchar(50);not null"`
 	PublicKeyPEM       string                               `gorm:"type:text;not null"`
