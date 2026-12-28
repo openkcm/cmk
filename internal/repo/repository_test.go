@@ -27,15 +27,16 @@ func TestGetKeyWithReplicas(t *testing.T) {
 		keyConfig := testutils.NewKeyConfig(func(*model.KeyConfiguration) {})
 		key := testutils.NewKey(func(k *model.Key) {
 			k.KeyConfigurationID = keyConfig.ID
-			k.ReplicaKeys = append(k.ReplicaKeys, model.ReplicaKey{
-				ID:       uuid.New(),
-				NativeID: uuid.NewString(),
-			})
+			for _, region := range []string{"eu-west-1", "eu-central-1"} {
+				k.ReplicaKeys = append(k.ReplicaKeys, *testutils.NewReplicaKey(func(replica *model.ReplicaKey) {
+					replica.Region = region
+				}))
+			}
 		})
 
 		testutils.CreateTestEntities(ctx, t, r, keyConfig, key)
 		res, err := repo.GetKeyWithReplicas(ctx, r, key.ID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.ElementsMatch(t, key.ReplicaKeys, res.ReplicaKeys)
 	})
 	t.Run("Should get key without replicas", func(t *testing.T) {

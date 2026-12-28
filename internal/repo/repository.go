@@ -151,6 +151,7 @@ func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Ke
 		NewSelectField(model.Key{}.TableName(), QueryFunction{Function: AllFunc}),
 		NewSelectField("replica_keys.id", QueryFunction{}).SetAlias("replica_id"),
 		NewSelectField("replica_keys.native_id", QueryFunction{}).SetAlias("replica_native_id"),
+		NewSelectField("replica_keys.region", QueryFunction{}).SetAlias("replica_region"),
 	).Where(NewCompositeKeyGroup(NewCompositeKey().Where("keys.id", keyID)))
 	if err := r.List(ctx, &model.Key{}, &rows, *query); err != nil {
 		return nil, errs.Wrap(ErrGetResource, err)
@@ -163,7 +164,7 @@ func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Ke
 	for _, row := range rows {
 		if row.Replica != nil && row.Replica.ID != uuid.Nil {
 			key.ReplicaKeys = append(key.ReplicaKeys, model.ReplicaKey{
-				ID: row.Replica.ID, KeyID: key.ID, NativeID: row.Replica.NativeID,
+				ID: row.Replica.ID, KeyID: key.ID, NativeID: row.Replica.NativeID, Region: row.Replica.Region,
 			})
 		}
 	}

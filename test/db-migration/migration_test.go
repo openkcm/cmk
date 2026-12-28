@@ -1116,7 +1116,7 @@ func TestSchemaMigrations(t *testing.T) {
 				return func(con *multitenancy.DB) error {
 					assert.True(t, con.Migrator().HasTable(&model.ReplicaKey{}))
 					err := con.Transaction(func(tx *multitenancy.DB) error {
-						return tx.Create(&model.ReplicaKey{
+						return tx.Omit("Region").Create(&model.ReplicaKey{
 							ID: uuid.New(), KeyID: uuid.New(), NativeID: "orphan",
 						}).Error
 					})
@@ -1149,6 +1149,61 @@ func TestSchemaMigrations(t *testing.T) {
 			downgrade: true,
 			target:    db.TenantTarget,
 			version:   31,
+		},
+		{
+			name:    "Should up tenant/00033_add_replica_key_region.sql",
+			target:  db.TenantTarget,
+			version: 33,
+			setupData: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var count int64
+					require.NoError(t, con.Model(&model.ReplicaKey{}).Count(&count).Error)
+					require.Zero(t, count)
+					return nil
+				}
+			},
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					var column ColumnInfo
+					require.NoError(t, con.Raw(`SELECT data_type, is_nullable, character_maximum_length
+						FROM information_schema.columns WHERE table_schema = current_schema()
+						AND table_name = 'replica_keys' AND column_name = 'region'`).Scan(&column).Error)
+					assert.Equal(t, "character varying", column.DataType)
+					assert.Equal(t, "NO", column.IsNullable)
+					require.NotNil(t, column.CharacterMaximumLength)
+					assert.Equal(t, int64(50), *column.CharacterMaximumLength)
+
+					keyConfig := testutils.NewKeyConfig(func(*model.KeyConfiguration) {})
+					key := testutils.NewKey(func(k *model.Key) { k.KeyConfigurationID = keyConfig.ID })
+					require.NoError(t, con.Create(keyConfig).Error)
+					require.NoError(t, con.Create(key).Error)
+					replica := testutils.NewReplicaKey(func(r *model.ReplicaKey) {
+						r.KeyID = key.ID
+						r.Region = "eu-central-1"
+					})
+					require.NoError(t, con.Create(replica).Error)
+					loaded := &model.ReplicaKey{ID: replica.ID}
+					require.NoError(t, con.First(loaded).Error)
+					assert.Equal(t, replica.Region, loaded.Region)
+					return nil
+				}
+			},
+		},
+		{
+			name:      "Should down tenant/00033_add_replica_key_region.sql",
+			downgrade: true,
+			target:    db.TenantTarget,
+			version:   33,
+			assertMigration: func(t *testing.T) func(con *multitenancy.DB) error {
+				t.Helper()
+				return func(con *multitenancy.DB) error {
+					assert.False(t, con.Migrator().HasColumn(&model.ReplicaKey{}, "Region"))
+					assert.True(t, con.Migrator().HasTable(&model.ReplicaKey{}))
+					return nil
+				}
+			},
 		},
 	}
 	for _, tt := range tests {

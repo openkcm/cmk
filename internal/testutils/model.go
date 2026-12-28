@@ -377,6 +377,7 @@ func NewReplicaKey(m func(*model.ReplicaKey)) *model.ReplicaKey {
 		return model.ReplicaKey{
 			ID:       uuid.New(),
 			NativeID: uuid.NewString(),
+			Region:   "eu-west-1",
 		}
 	})
 
