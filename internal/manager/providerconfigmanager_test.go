@@ -66,12 +66,13 @@ func TestCreateKeystore(t *testing.T) {
 	t.Parallel()
 
 	m, _, _ := SetupProviderManager(t)
-	provider, ks, err := m.CreateKeystore(t.Context())
+	provider, _, resp, err := m.CreateKeystore(t.Context())
 
 	assert.NoError(t, err)
-	assert.NotNil(t, ks)
+	assert.NotNil(t, resp)
 	assert.Equal(t, providerTest, provider)
 
+	ks := resp.ToKeystoreConfig().Values
 	roleManagementCfg, ok := ks["roleManagementConfig"].(map[string]any)
 	assert.True(t, ok)
 	assert.Equal(t, "test-uuid", roleManagementCfg["localityID"])

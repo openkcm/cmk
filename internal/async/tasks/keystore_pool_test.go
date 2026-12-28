@@ -3,6 +3,7 @@ package tasks_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,10 @@ func (s *KeystorePoolFillerMock) FillKeystorePool(ctx context.Context, _ int) er
 	return nil
 }
 
+func (s *KeystorePoolFillerMock) FinalizeKeystorePool(ctx context.Context, _ time.Duration) error {
+	return s.FillKeystorePool(ctx, 0)
+}
+
 type KeystorePoolFillerMockUnauthz struct {
 	authzLoader *authz_loader.AuthzLoader[authz.RepoResourceType,
 		authz.RepoAction]
@@ -64,6 +69,10 @@ func (s *KeystorePoolFillerMockUnauthz) FillKeystorePool(ctx context.Context, _ 
 		return err
 	}
 	return nil
+}
+
+func (s *KeystorePoolFillerMockUnauthz) FinalizeKeystorePool(ctx context.Context, _ time.Duration) error {
+	return s.FillKeystorePool(ctx, 0)
 }
 
 func TestKeystorePoolFillingAction(t *testing.T) {

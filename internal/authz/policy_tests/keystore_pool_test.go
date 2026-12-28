@@ -22,13 +22,9 @@ import (
 	cmkcontext "github.com/openkcm/cmk/utils/context"
 )
 
-// TestKeystorePool_AuthzPolicy verifies that the InternalTaskKeystorePoolRole policy
-// grants exactly the repo access that ProviderConfigManager.FillKeystorePool requires,
-// without the manager being mocked out.
-//
-// With pool size set to 0, FillKeystorePool only calls Pool.Count (Count on Keystore)
-// then exits without creating any keystores — keeping the test free of keystore plugin
-// dependencies while still exercising the authz layer.
+// TestKeystorePool_AuthzPolicy verifies the InternalTaskKeystorePoolRole policy grants the
+// repo access the keystore:fill task performs. Pool size 0 with no pending keystores lets
+// ProcessTask exercise List then Count without touching the keystore plugin.
 func TestKeystorePool_AuthzPolicy(t *testing.T) {
 	db, tenants, dbCfg := testutils.NewTestDB(t, testutils.TestDBConfig{
 		CreateDatabase: true,
@@ -48,8 +44,7 @@ func TestKeystorePool_AuthzPolicy(t *testing.T) {
 		testplugins.WithKeystoreManagement(testplugins.Name, testplugins.NewTestKeystoreManagement()),
 	)
 	cfg := &config.Config{
-		Database: dbCfg,
-		// Size 0: FillKeystorePool calls Count then immediately returns — no Create needed.
+		Database:     dbCfg,
 		KeystorePool: config.KeystorePool{Size: 0},
 	}
 
