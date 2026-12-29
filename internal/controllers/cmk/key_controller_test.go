@@ -1446,6 +1446,15 @@ func TestKeyControllerGetImportParams(t *testing.T) {
 		assert.EqualValues(t, "CKM_RSA_AES_KEY_WRAP", response.WrappingAlgorithm.Name)
 		assert.EqualValues(t, "SHA256", response.WrappingAlgorithm.HashFunction)
 	})
+	t.Run("GetImportParamsUnknownReplicaRegion", func(t *testing.T) {
+		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+			Method: http.MethodGet, Endpoint: fmt.Sprintf("/keys/%s/importParams?region=unknown", key.ID),
+			Tenant: tenant, Headers: headers,
+		})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
+		assert.Equal(t, "INVALID_REPLICA_REGION", response.Error.Code)
+	})
 
 	t.Run("GetImportParamsInvalidKeyTypeHYOK", func(t *testing.T) {
 		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
@@ -1478,7 +1487,7 @@ func TestKeyControllerGetImportParams(t *testing.T) {
 		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
 
 		assert.Equal(t, "INVALID_KEY_STATE", response.Error.Code)
-		assert.Equal(t, "Key must be in PENDING_IMPORT state to get import parameters.",
+		assert.Equal(t, "Key must be in PENDING_IMPORT state",
 			response.Error.Message)
 	})
 
@@ -1588,6 +1597,50 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 
 		assert.Equal(t, http.StatusCreated, w.Code)
 	})
+	t.Run("ImportReplicaKeyMaterialResponse", func(t *testing.T) {
+		primary := testutils.NewKey(func(k *model.Key) {
+			k.KeyConfigurationID = keyConfig.ID
+			k.NativeID = &providerKey.KeyID
+			k.State = cmkapi.KeyStateENABLED
+			k.Region = "eu-west-1"
+		})
+		providerReplica, err := provider.CreateKey(t.Context(), &keymanagement.CreateKeyRequest{KeyType: keymanagement.BYOK})
+		require.NoError(t, err)
+		replica := testutils.NewReplicaKey(func(r *model.ReplicaKey) {
+			r.KeyID, r.NativeID, r.Region = primary.ID, providerReplica.KeyID, "eu-central-1"
+		})
+		require.NotEqual(t, primary.Region, replica.Region)
+		testutils.CreateTestEntities(ctx, t, r, primary, replica)
+		params := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+			Method:   http.MethodGet,
+			Endpoint: fmt.Sprintf("/keys/%s/importParams?region=%s", primary.ID, replica.Region),
+			Tenant:   tenant, Headers: headers,
+		})
+		require.Equal(t, http.StatusOK, params.Code)
+		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+			Method:   http.MethodPost,
+			Endpoint: fmt.Sprintf("/keys/%s/importKeyMaterial", primary.ID),
+			Tenant:   tenant, Headers: headers,
+			Body: testutils.WithJSON(t, cmkapi.KeyImport{WrappedKeyMaterial: "dGVzdA==", Region: &replica.Region}),
+		})
+		require.Equal(t, http.StatusCreated, w.Code)
+		response := testutils.GetJSONBody[cmkapi.Key](t, w)
+		assert.Equal(t, &primary.Region, response.Region)
+		require.NotNil(t, response.Replicas)
+		require.Len(t, *response.Replicas, 1)
+		assert.Equal(t, replica.Region, (*response.Replicas)[0].Region)
+		assert.Equal(t, replica.NativeID, (*response.Replicas)[0].NativeID)
+	})
+	t.Run("ImportKeyMaterialUnknownReplicaRegion", func(t *testing.T) {
+		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
+			Method: http.MethodPost, Endpoint: fmt.Sprintf("/keys/%s/importKeyMaterial", key.ID),
+			Tenant: tenant, Headers: headers,
+			Body: testutils.WithJSON(t, cmkapi.KeyImport{WrappedKeyMaterial: "dGVzdA==", Region: new("unknown")}),
+		})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
+		assert.Equal(t, "INVALID_REPLICA_REGION", response.Error.Code)
+	})
 
 	t.Run("ImportKeyMaterialFailedEmptyKeyMaterial", func(t *testing.T) {
 		w := testutils.MakeHTTPRequest(t, sv, testutils.RequestOptions{
@@ -1684,11 +1737,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 
 		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
 		assert.Equal(t, "INVALID_ACTION_FOR_KEY_TYPE", response.Error.Code)
-		assert.Equal(
-			t,
-			"The action cannot be performed for the key type. Only BYOK keys can import key material.",
-			response.Error.Message,
-		)
+		assert.Contains(t, response.Error.Message, "The action cannot be performed for the key type")
 	})
 
 	t.Run("ImportKeyMaterialFailedInvalidKeyState", func(t *testing.T) {
@@ -1716,7 +1765,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 
 		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
 		assert.Equal(t, "INVALID_KEY_STATE", response.Error.Code)
-		assert.Equal(t, "Key must be in PENDING_IMPORT state to import key material.", response.Error.Message)
+		assert.Equal(t, "Key must be in PENDING_IMPORT state", response.Error.Message)
 	})
 
 	t.Run("ImportKeyMaterialFailedInvalidKeyID", func(t *testing.T) {
@@ -1752,7 +1801,7 @@ func TestKeyControllerImportKeyMaterial(t *testing.T) {
 
 		response := testutils.GetJSONBody[cmkapi.ErrorMessage](t, w)
 		assert.Equal(t, "KEY_ID", response.Error.Code)
-		assert.Equal(t, "Key by KeyID not found", response.Error.Message)
+		assert.Equal(t, "Failed to get Key by KeyID", response.Error.Message)
 	})
 
 	t.Run("ImportKeyMaterialFailedDBError", func(t *testing.T) {

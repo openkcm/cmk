@@ -66,6 +66,8 @@ func FromAPI(ctx context.Context, apiKey cmkapi.Key, tf transformer.ProviderTran
 }
 
 // ToAPI converts a model.Key to a cmkapi.Key
+//
+//nolint:cyclop,funlen
 func ToAPI(k model.Key) (*cmkapi.Key, error) {
 	err := sanitise.Sanitize(&k)
 	if err != nil {
@@ -97,6 +99,17 @@ func ToAPI(k model.Key) (*cmkapi.Key, error) {
 	apiKey.Metadata = &cmkapi.KeyMetadata{
 		CreatedAt: &k.CreatedAt,
 		UpdatedAt: &k.UpdatedAt,
+	}
+	if len(k.ReplicaKeys) > 0 {
+		replicas := make([]cmkapi.KeyReplica, 0, len(k.ReplicaKeys))
+		for _, r := range k.ReplicaKeys {
+			replicas = append(replicas, cmkapi.KeyReplica{
+				NativeID: r.NativeID,
+				Region:   r.Region,
+				State:    &k.State,
+			})
+		}
+		apiKey.Replicas = &replicas
 	}
 
 	apiKey.KeyConfigurationID = k.KeyConfigurationID

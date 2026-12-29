@@ -215,6 +215,18 @@ paths:
       operationId: GetKeyImportParams
       parameters:
         - $ref: "#/components/parameters/keyIDPath"
+        - name: region
+          in: query
+          required: false
+          description: |
+            Target region for the import parameters. When omitted, returns
+            parameters for the key's active region. Required when importing
+            key material into a replica; must match one of the regions in
+            `Key.replicas[].region`.
+          schema:
+            type: string
+            maxLength: 50
+          example: us-east-1
       responses:
         "200":
           description: Retrieved
@@ -2294,6 +2306,33 @@ components:
               $ref: "#/components/schemas/KeyRegion"
             accessDetails:
               $ref: "#/components/schemas/KeyAccessDetails"
+            replicas:
+              description: |
+                Replica keys of a multi-region BYOK key. Present only for
+                BYOK keys that have one or more replicas provisioned.
+              type: array
+              readOnly: true
+              items:
+                $ref: "#/components/schemas/KeyReplica"
+    KeyReplica:
+      description: A replica of a multi-region BYOK key in a specific AWS region.
+      type: object
+      readOnly: true
+      required:
+        - region
+        - nativeID
+      properties:
+        region:
+          $ref: "#/components/schemas/KeyRegion"
+        nativeID:
+          description: The ARN of the replica key in this region.
+          type: string
+          maxLength: 255
+          example: arn:aws:kms:us-east-1:111122223333:key/mrk-1234abcd
+        state:
+          $ref: "#/components/schemas/KeyState"
+        errorDetail:
+          $ref: "#/components/schemas/KeyErrorDetail"
     KeyCommon:
       description: A Key
       type: object
@@ -2660,6 +2699,16 @@ components:
           maxLength: 65536
           format: base64
           example: "U29tZVdlYlRleHQ="
+        region:
+          description: |
+            Target region for the import. When omitted, imports into the key's
+            active region. Required when targeting a replica; must match one of
+            the regions in `Key.replicas[].region`. The `wrappedKeyMaterial`
+            must have been encrypted with the public key obtained from
+            `importParams?region=<this value>`.
+          type: string
+          maxLength: 50
+          example: us-east-1
     WrappingAlgorithm:
       type: object
       required:

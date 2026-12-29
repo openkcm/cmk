@@ -37,5 +37,6 @@ func (m ReplicaKey) CheckAuthz(ctx context.Context,
 type JoinKeyAndReplicas struct {
 	Key
 
-	Replica *ReplicaKey `gorm:"embedded;embeddedPrefix:replica_"`
+	Replica *ReplicaKey   `gorm:"embedded;embeddedPrefix:replica_"`
+	Import  *ImportParams `gorm:"embedded;embeddedPrefix:import_"`
 }

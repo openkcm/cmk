@@ -6,6 +6,7 @@ import (
 
 	"github.com/openkcm/cmk/internal/errs"
 	"github.com/openkcm/cmk/internal/manager"
+	"github.com/openkcm/cmk/internal/repo"
 )
 
 var (
@@ -30,6 +31,14 @@ var keyVersion = []errs.ExposedErrors[*APIError]{
 			Code:    "NO_BODY_FOR_CUSTOMER_HELD",
 			Message: "body must be provided for customer held key rotation",
 			Status:  http.StatusBadRequest,
+		},
+	},
+	{
+		InternalErrorChain: []error{manager.ErrGetKeyDB, repo.ErrNotFound},
+		ExposedError: &APIError{
+			Code:    "KEY_ID",
+			Message: "Failed to get Key by KeyID",
+			Status:  http.StatusNotFound,
 		},
 	},
 	{

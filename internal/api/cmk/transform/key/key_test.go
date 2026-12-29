@@ -289,7 +289,7 @@ func TestTransformKeyToAPI(t *testing.T) {
 			},
 		},
 		{
-			name: "Transform to BYOK key",
+			name: "Transform to BYOK key with replica",
 			key: model.Key{
 				ID:                 id,
 				Name:               "byok-key",
@@ -300,6 +300,9 @@ func TestTransformKeyToAPI(t *testing.T) {
 				Region:             regionEUWest1,
 				State:              cmkapi.KeyStateENABLED,
 				IsPrimary:          true,
+				ReplicaKeys: []model.ReplicaKey{
+					{NativeID: "replica-native-id", Region: "eu-central-1"},
+				},
 			},
 			expected: cmkapi.Key{
 				Id:                 &id,
@@ -311,6 +314,9 @@ func TestTransformKeyToAPI(t *testing.T) {
 				Region:             new(regionEUWest1),
 				State:              new(cmkapi.KeyStateENABLED),
 				IsPrimary:          new(true),
+				Replicas: &[]cmkapi.KeyReplica{
+					{NativeID: "replica-native-id", Region: "eu-central-1", State: new(cmkapi.KeyStateENABLED)},
+				},
 				Metadata: &cmkapi.KeyMetadata{
 					CreatedAt: &time.Time{},
 					UpdatedAt: &time.Time{},

@@ -191,7 +191,9 @@ func (c *APIController) GetKeyImportParams(ctx context.Context,
 	request cmkapi.GetKeyImportParamsRequestObject,
 ) (cmkapi.GetKeyImportParamsResponseObject, error) {
 	importParams, err := c.Manager.Keys.GetImportParams(
-		ctx, request.KeyID,
+		ctx,
+		request.KeyID,
+		ptr.GetSafeDeref(request.Params.Region),
 	)
 	if err != nil {
 		return nil, err
@@ -208,7 +210,8 @@ func (c *APIController) GetKeyImportParams(ctx context.Context,
 func (c *APIController) ImportKeyMaterial(ctx context.Context,
 	request cmkapi.ImportKeyMaterialRequestObject,
 ) (cmkapi.ImportKeyMaterialResponseObject, error) {
-	dbKey, err := c.Manager.Keys.ImportKeyMaterial(ctx, request.KeyID, request.Body.WrappedKeyMaterial)
+	dbKey, err := c.Manager.Keys.ImportKeyMaterial(ctx, request.KeyID, request.Body.WrappedKeyMaterial,
+		ptr.GetSafeDeref(request.Body.Region))
 	if err != nil {
 		return nil, err
 	}

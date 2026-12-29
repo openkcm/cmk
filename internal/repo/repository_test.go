@@ -35,9 +35,23 @@ func TestGetKeyWithReplicas(t *testing.T) {
 		})
 
 		testutils.CreateTestEntities(ctx, t, r, keyConfig, key)
-		res, err := repo.GetKeyWithReplicas(ctx, r, key.ID)
+		params := testutils.NewImportParams(func(p *model.ImportParams) {
+			p.KeyID = key.ID
+			p.PublicKeyPEM = "cached-public-key"
+			p.ProviderParameters = []byte(`{"token":"cached-token"}`)
+			p.Expires = nil
+		})
+		testutils.CreateTestEntities(ctx, t, r, params)
+		res, err := repo.GetKeyWithReplicasAndImport(ctx, r, key.ID)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, key.ReplicaKeys, res.ReplicaKeys)
+		require.NotNil(t, res.ImportParams)
+		assert.Equal(t, params.KeyID, res.ImportParams.KeyID)
+		assert.Equal(t, params.PublicKeyPEM, res.ImportParams.PublicKeyPEM)
+		assert.Equal(t, params.WrappingAlg, res.ImportParams.WrappingAlg)
+		assert.Equal(t, params.HashFunction, res.ImportParams.HashFunction)
+		assert.JSONEq(t, string(params.ProviderParameters), string(res.ImportParams.ProviderParameters))
+		assert.Nil(t, res.ImportParams.Expires)
 	})
 	t.Run("Should get key without replicas", func(t *testing.T) {
 		keyConfig := testutils.NewKeyConfig(func(*model.KeyConfiguration) {})
@@ -46,14 +60,15 @@ func TestGetKeyWithReplicas(t *testing.T) {
 		})
 
 		testutils.CreateTestEntities(ctx, t, r, keyConfig, key)
-		res, err := repo.GetKeyWithReplicas(ctx, r, key.ID)
+		res, err := repo.GetKeyWithReplicasAndImport(ctx, r, key.ID)
 		require.NoError(t, err)
 		require.NotNil(t, res)
 		assert.Equal(t, key.ID, res.ID)
 		assert.Empty(t, res.ReplicaKeys)
+		assert.Nil(t, res.ImportParams)
 	})
 	t.Run("Should return not found on non existing key", func(t *testing.T) {
-		res, err := repo.GetKeyWithReplicas(ctx, r, uuid.New())
+		res, err := repo.GetKeyWithReplicasAndImport(ctx, r, uuid.New())
 		assert.ErrorIs(t, err, repo.ErrNotFound)
 		assert.Nil(t, res)
 	})

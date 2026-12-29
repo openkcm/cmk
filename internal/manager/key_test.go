@@ -702,6 +702,8 @@ func TestGet(t *testing.T) {
 	createdKey := createTestSystemManagedKey(t, km, r, ctx, keyConfig.ID)
 	hyokKey := createTestHYOKKey(t, km, ctx, keyConfig.ID, keyProviderPlugin)
 	byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
+	replica := testutils.NewReplicaKey(func(replica *model.ReplicaKey) { replica.KeyID = byokKey.ID })
+	testutils.CreateTestEntities(ctx, t, r, replica)
 
 	tests := []struct {
 		name    string
@@ -741,6 +743,9 @@ func TestGet(t *testing.T) {
 				assert.NoError(t, err)
 				assert.NotNil(t, result)
 				assert.Equal(t, tt.keyID, result.ID)
+				if tt.keyID == byokKey.ID {
+					assert.Equal(t, []model.ReplicaKey{*replica}, result.ReplicaKeys)
+				}
 			}
 		})
 	}
@@ -1521,8 +1526,8 @@ func TestGetImportParams(t *testing.T) {
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
-		got, err := km.GetImportParams(ctx, byokKey.ID)
-		assert.NoError(t, err)
+		got, err := km.GetImportParams(ctx, byokKey.ID, "")
+		require.NoError(t, err)
 		assert.Equal(t, fetchedPublicKeyFromProvider, got.PublicKeyPEM)
 	})
 
@@ -1537,8 +1542,8 @@ func TestGetImportParams(t *testing.T) {
 			ip.Expires = new(time.Now().Add(24 * time.Hour))
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
-		got, err := km.GetImportParams(ctx, byokKey.ID)
-		assert.NoError(t, err)
+		got, err := km.GetImportParams(ctx, byokKey.ID, "")
+		require.NoError(t, err)
 		assert.Equal(t, cachedPublicKeyFromDB, got.PublicKeyPEM)
 	})
 
@@ -1553,8 +1558,8 @@ func TestGetImportParams(t *testing.T) {
 			ip.Expires = nil
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
-		got, err := km.GetImportParams(ctx, byokKey.ID)
-		assert.NoError(t, err)
+		got, err := km.GetImportParams(ctx, byokKey.ID, "")
+		require.NoError(t, err)
 		assert.Equal(t, cachedPublicKeyFromDB, got.PublicKeyPEM)
 	})
 
@@ -1569,8 +1574,8 @@ func TestGetImportParams(t *testing.T) {
 			ip.Expires = new(time.Now().Add(-1 * time.Hour))
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
-		got, err := km.GetImportParams(ctx, byokKey.ID)
-		assert.NoError(t, err)
+		got, err := km.GetImportParams(ctx, byokKey.ID, "")
+		require.NoError(t, err)
 		assert.Equal(t, fetchedPublicKeyFromProvider, got.PublicKeyPEM)
 	})
 
@@ -1578,9 +1583,9 @@ func TestGetImportParams(t *testing.T) {
 		keyProviderPlugin := testplugins.NewTestKeyManagement(true, true)
 		km, _, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 		sysKey := createTestHYOKKey(t, km, ctx, keyConfig.ID, keyProviderPlugin)
-		_, err := km.GetImportParams(ctx, sysKey.ID)
+		_, err := km.GetImportParams(ctx, sysKey.ID, "")
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, manager.ErrInvalidKeyTypeForImportParams)
+		assert.ErrorIs(t, err, manager.ErrInvalidKeyType)
 		assert.Contains(t, err.Error(), "key type")
 	})
 
@@ -1594,15 +1599,15 @@ func TestGetImportParams(t *testing.T) {
 		})
 		testutils.CreateTestEntities(ctx, t, r, byokEnabledKey)
 
-		_, err := km.GetImportParams(ctx, byokEnabledKey.ID)
+		_, err := km.GetImportParams(ctx, byokEnabledKey.ID, "")
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, manager.ErrInvalidKeyStateForImportParams)
+		assert.ErrorIs(t, err, manager.ErrInvalidKeyState)
 		assert.Contains(t, err.Error(), "key state")
 	})
 
 	t.Run("Error_KeyNotFound", func(t *testing.T) {
 		km, _, ctx, _, _ := SetupKeyTest(t)
-		_, err := km.GetImportParams(ctx, uuid.New())
+		_, err := km.GetImportParams(ctx, uuid.New(), "")
 		assert.Error(t, err)
 	})
 
@@ -1612,7 +1617,7 @@ func TestGetImportParams(t *testing.T) {
 		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
 		ctxWrongGroup := testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{"different_group"})
-		_, err := km.GetImportParams(ctxWrongGroup, byokKey.ID)
+		_, err := km.GetImportParams(ctxWrongGroup, byokKey.ID, "")
 		assert.ErrorIs(t, err, manager.ErrKeyConfigurationNotAllowed)
 	})
 }
@@ -1628,7 +1633,7 @@ func TestImportKeyMaterial(t *testing.T) {
 
 		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
-		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial)
+		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial, "")
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, manager.ErrMissingOrExpiredImportParams)
@@ -1652,7 +1657,7 @@ func TestImportKeyMaterial(t *testing.T) {
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
 
-		_, err = km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial)
+		_, err = km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial, "")
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, manager.ErrMissingOrExpiredImportParams)
@@ -1675,7 +1680,7 @@ func TestImportKeyMaterial(t *testing.T) {
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
 
-		_, err = km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial)
+		_, err = km.ImportKeyMaterial(ctx, byokKey.ID, validMaterial, "")
 
 		assert.NoError(t, err)
 	})
@@ -1685,7 +1690,7 @@ func TestImportKeyMaterial(t *testing.T) {
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
-		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, "")
+		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, "", "")
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, manager.ErrEmptyKeyMaterial)
@@ -1697,7 +1702,7 @@ func TestImportKeyMaterial(t *testing.T) {
 		km, r, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 		byokKey := createTestBYOKKey(t, r, ctx, keyConfig.ID, cmkapi.KeyStatePENDINGIMPORT, keyProviderPlugin)
 
-		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, "not-base64")
+		_, err := km.ImportKeyMaterial(ctx, byokKey.ID, "not-base64", "")
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, manager.ErrInvalidBase64KeyMaterial)
@@ -1709,10 +1714,10 @@ func TestImportKeyMaterial(t *testing.T) {
 		km, _, ctx, keyConfig, _ := SetupKeyTest(t, testplugins.WithKeyManagement(testplugins.Name, keyProviderPlugin))
 		sysKey := createTestHYOKKey(t, km, ctx, keyConfig.ID, keyProviderPlugin)
 
-		_, err := km.ImportKeyMaterial(ctx, sysKey.ID, validMaterial)
+		_, err := km.ImportKeyMaterial(ctx, sysKey.ID, validMaterial, "")
 
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, manager.ErrInvalidKeyTypeForImportKeyMaterial)
+		assert.ErrorIs(t, err, manager.ErrInvalidKeyType)
 		assert.Contains(t, err.Error(), "key type")
 	})
 
@@ -1732,17 +1737,17 @@ func TestImportKeyMaterial(t *testing.T) {
 		})
 		testutils.CreateTestEntities(ctx, t, r, importParams)
 
-		_, err = km.ImportKeyMaterial(ctx, enabledBYOK.ID, validMaterial)
+		_, err = km.ImportKeyMaterial(ctx, enabledBYOK.ID, validMaterial, "")
 
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, manager.ErrInvalidKeyStateForImportKeyMaterial)
+		assert.ErrorIs(t, err, manager.ErrInvalidKeyState)
 		assert.Contains(t, err.Error(), "key state")
 	})
 
 	t.Run("KeyNotFound", func(t *testing.T) {
 		km, _, ctx, _, _ := SetupKeyTest(t)
 
-		_, err := km.ImportKeyMaterial(ctx, uuid.New(), validMaterial)
+		_, err := km.ImportKeyMaterial(ctx, uuid.New(), validMaterial, "")
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, manager.ErrGetKeyDB)
@@ -1759,7 +1764,7 @@ func TestImportKeyMaterial(t *testing.T) {
 		testutils.CreateTestEntities(ctx, t, r, importParams)
 
 		ctxWrongGroup := testutils.InjectBusinessUserDataIntoContext(ctx, uuid.NewString(), []string{"different_group"})
-		_, err := km.ImportKeyMaterial(ctxWrongGroup, byokKey.ID, validMaterial)
+		_, err := km.ImportKeyMaterial(ctxWrongGroup, byokKey.ID, validMaterial, "")
 		assert.ErrorIs(t, err, manager.ErrKeyConfigurationNotAllowed)
 	})
 }
