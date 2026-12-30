@@ -18,6 +18,7 @@ import (
 	"github.com/openkcm/cmk/internal/constants"
 	"github.com/openkcm/cmk/internal/errs"
 	eventprocessor "github.com/openkcm/cmk/internal/event-processor"
+	"github.com/openkcm/cmk/internal/log"
 	"github.com/openkcm/cmk/internal/model"
 	"github.com/openkcm/cmk/internal/repo"
 	cmkcontext "github.com/openkcm/cmk/utils/context"
@@ -309,6 +310,15 @@ func (m *KeyConfigManager) PostKeyConfigurations(
 		return nil, err
 	}
 
+	err = m.cmkAuditor.SendKeyConfigurationCreateAuditLog(
+		ctx,
+		keyConfiguration.ID.String(),
+		keyConfiguration.CreatorID,
+	)
+	if err != nil {
+		log.Error(ctx, "Failed to send audit log for key configuration creation", err)
+	}
+
 	return keyConfiguration, nil
 }
 
@@ -319,6 +329,11 @@ func (m *KeyConfigManager) DeleteKeyConfigurationByID(
 	keyConfig := &model.KeyConfiguration{ID: keyConfigID}
 
 	_, err := m.user.HasKeyConfigAccess(ctx, authz.APIActionDelete, keyConfig)
+	if err != nil {
+		return err
+	}
+
+	_, err = m.r.First(ctx, keyConfig, *repo.NewQuery())
 	if err != nil {
 		return err
 	}
@@ -341,7 +356,7 @@ func (m *KeyConfigManager) DeleteKeyConfigurationByID(
 		return errs.Wrap(ErrDeleteKeyConfiguration, ErrConnectedKeysToKeyConfig)
 	}
 
-	return m.r.Transaction(ctx, func(ctx context.Context) error {
+	err = m.r.Transaction(ctx, func(ctx context.Context) error {
 		_, err = m.r.Delete(ctx, keyConfig, *repo.NewQuery())
 		if err != nil {
 			return errs.Wrap(ErrDeleteKeyConfiguration, err)
@@ -349,6 +364,21 @@ func (m *KeyConfigManager) DeleteKeyConfigurationByID(
 
 		return m.tagManager.DeleteTags(ctx, keyConfig.ID)
 	})
+	if err != nil {
+		return err
+	}
+
+	err = m.cmkAuditor.SendKeyConfigurationDeleteAuditLog(
+		ctx,
+		keyConfigID.String(),
+		keyConfig.Name,
+		keyConfig.AdminGroup.Name,
+	)
+	if err != nil {
+		log.Error(ctx, "Failed to send audit log for key configuration deletion", err)
+	}
+
+	return nil
 }
 
 func (m *KeyConfigManager) GetKeyConfigurationByID(
