@@ -141,18 +141,41 @@ func HasConnectedSystems(ctx context.Context, r Repo, keyConfigID uuid.UUID) (bo
 	return count > 0, nil
 }
 
-// GetKeyWithReplicas loads a key and maps its joined replicas into ReplicaKeys.
-func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Key, error) {
+// GetKeyWithReplicasAndImport loads a key and maps its joined replicas into ReplicaKeys.
+func GetKeyWithReplicasAndImport(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Key, error) {
 	var rows []model.JoinKeyAndReplicas
 	query := NewQuery().Join(LeftJoin, JoinCondition{
-		Table: &model.Key{}, Field: IDField,
-		JoinTable: &model.ReplicaKey{}, JoinField: KeyIDField,
+		Table:     &model.Key{},
+		Field:     IDField,
+		JoinTable: &model.ReplicaKey{},
+		JoinField: KeyIDField,
+	},
+	).Join(LeftJoin, JoinCondition{
+		Table:     &model.Key{},
+		Field:     IDField,
+		JoinTable: &model.KeyVersion{},
+		JoinField: KeyIDField,
+	}).Join(LeftJoin, JoinCondition{
+		Table:     &model.Key{},
+		Field:     IDField,
+		JoinTable: &model.ImportParams{},
+		JoinField: KeyIDField,
 	}).Select(
 		NewSelectField(model.Key{}.TableName(), QueryFunction{Function: AllFunc}),
 		NewSelectField("replica_keys.id", QueryFunction{}).SetAlias("replica_id"),
 		NewSelectField("replica_keys.native_id", QueryFunction{}).SetAlias("replica_native_id"),
+		NewSelectField("replica_keys.region", QueryFunction{}).SetAlias("replica_region"),
+		NewSelectField("import_params.key_id", QueryFunction{}).SetAlias("import_key_id"),
+		NewSelectField("import_params.wrapping_alg", QueryFunction{}).SetAlias("import_wrapping_alg"),
+		NewSelectField("import_params.hash_function", QueryFunction{}).SetAlias("import_hash_function"),
+		NewSelectField("import_params.public_key_pem", QueryFunction{}).SetAlias("import_public_key_pem"),
+		NewSelectField("import_params.expires", QueryFunction{}).SetAlias("import_expires"),
+		NewSelectField("import_params.provider_parameters", QueryFunction{}).SetAlias("import_provider_parameters"),
+		NewSelectField("import_params.created_at", QueryFunction{}).SetAlias("import_created_at"),
+		NewSelectField("import_params.updated_at", QueryFunction{}).SetAlias("import_updated_at"),
 	).Where(NewCompositeKeyGroup(NewCompositeKey().Where("keys.id", keyID)))
-	if err := r.List(ctx, &model.Key{}, &rows, *query); err != nil {
+	err := r.List(ctx, &model.Key{}, &rows, *query)
+	if err != nil {
 		return nil, errs.Wrap(ErrGetResource, err)
 	}
 	if len(rows) == 0 {
@@ -160,10 +183,16 @@ func GetKeyWithReplicas(ctx context.Context, r Repo, keyID uuid.UUID) (*model.Ke
 	}
 
 	key := rows[0].Key
+	if rows[0].Import != nil && rows[0].Import.KeyID != uuid.Nil {
+		key.ImportParams = rows[0].Import
+	}
 	for _, row := range rows {
 		if row.Replica != nil && row.Replica.ID != uuid.Nil {
 			key.ReplicaKeys = append(key.ReplicaKeys, model.ReplicaKey{
-				ID: row.Replica.ID, KeyID: key.ID, NativeID: row.Replica.NativeID,
+				ID:       row.Replica.ID,
+				KeyID:    key.ID,
+				NativeID: row.Replica.NativeID,
+				Region:   row.Replica.Region,
 			})
 		}
 	}

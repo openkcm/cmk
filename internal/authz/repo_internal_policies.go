@@ -348,6 +348,13 @@ var RepoInternalPolicies = RolePolicies[constants.InternalRole, RepoResourceType
 					Type: RepoResourceTypeKeyversion,
 					Actions: []RepoAction{
 						RepoActionFirst,
+						RepoActionList,
+					},
+				},
+				{
+					Type: RepoResourceTypeImportparam,
+					Actions: []RepoAction{
+						RepoActionList,
 					},
 				},
 				{

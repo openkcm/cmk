@@ -12,6 +12,7 @@ type ReplicaKey struct {
 	ID       uuid.UUID `gorm:"type:uuid;primaryKey"`
 	KeyID    uuid.UUID `gorm:"type:uuid;not null"`
 	NativeID string    `gorm:"type:varchar(255);not null"`
+	Region   string    `gorm:"type:varchar(50);not null"`
 }
 
 func (ReplicaKey) TableName() string {
@@ -36,5 +37,6 @@ func (m ReplicaKey) CheckAuthz(ctx context.Context,
 type JoinKeyAndReplicas struct {
 	Key
 
-	Replica *ReplicaKey `gorm:"embedded;embeddedPrefix:replica_"`
+	Replica *ReplicaKey   `gorm:"embedded;embeddedPrefix:replica_"`
+	Import  *ImportParams `gorm:"embedded;embeddedPrefix:import_"`
 }

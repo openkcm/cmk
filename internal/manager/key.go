@@ -230,21 +230,7 @@ func (km *KeyManager) Create(
 
 //nolint:cyclop
 func (km *KeyManager) Get(ctx context.Context, keyID uuid.UUID) (*model.Key, error) {
-	key := &model.Key{ID: keyID}
-
-	joinCond := repo.JoinCondition{
-		Table:     &model.Key{},
-		Field:     repo.IDField,
-		JoinTable: &model.KeyVersion{},
-		JoinField: fmt.Sprintf("%s_%s", repo.KeyField, repo.IDField),
-	}
-
-	_, err := km.repo.First(
-		ctx,
-		key,
-		*repo.NewQuery().
-			Join(repo.LeftJoin, joinCond),
-	)
+	key, err := repo.GetKeyWithReplicasAndImport(ctx, km.repo, keyID)
 	if err != nil {
 		return nil, errs.Wrap(ErrGetKeyDB, err)
 	}
@@ -436,8 +422,12 @@ func (km *KeyManager) Delete(ctx context.Context, keyID uuid.UUID) error {
 	return nil
 }
 
-func (km *KeyManager) GetImportParams(ctx context.Context, keyID uuid.UUID) (*model.ImportParams, error) {
-	key, err := km.validateBYOKKey(ctx, keyID, BYOKActionGetImportParams)
+func (km *KeyManager) GetImportParams(
+	ctx context.Context,
+	keyID uuid.UUID,
+	region string,
+) (*model.ImportParams, error) {
+	key, err := km.validateBYOKKey(ctx, keyID, BYOKActionGetImportParams, region)
 	if err != nil {
 		return nil, err
 	}
@@ -457,6 +447,7 @@ func (km *KeyManager) ImportKeyMaterial(
 	ctx context.Context,
 	keyID uuid.UUID,
 	wrappedKeyMaterial string,
+	region string,
 ) (*model.Key, error) {
 	if wrappedKeyMaterial == "" {
 		return nil, ErrEmptyKeyMaterial
@@ -467,7 +458,7 @@ func (km *KeyManager) ImportKeyMaterial(
 		return nil, ErrInvalidBase64KeyMaterial
 	}
 
-	key, err := km.validateBYOKKey(ctx, keyID, BYOKActionImportKeyMaterial)
+	key, err := km.validateBYOKKey(ctx, keyID, BYOKActionImportKeyMaterial, region)
 	if err != nil {
 		return nil, err
 	}
@@ -1490,40 +1481,28 @@ func mergeProviderConfigValuesWithKeyAccessData(
 	return merged, nil
 }
 
-func (km *KeyManager) validateBYOKKey(ctx context.Context, keyID uuid.UUID, action BYOKAction) (*model.Key, error) {
-	key := &model.Key{ID: keyID}
-
-	_, err := km.repo.First(
-		ctx,
-		key,
-		*repo.NewQuery().Preload(repo.Preload{"ImportParams"}),
-	)
+//nolint:cyclop
+func (km *KeyManager) validateBYOKKey(
+	ctx context.Context,
+	keyID uuid.UUID,
+	action BYOKAction,
+	region string,
+) (*model.Key, error) {
+	key, err := repo.GetKeyWithReplicasAndImport(ctx, km.repo, keyID)
 	if err != nil {
 		return nil, errs.Wrap(ErrGetKeyDB, err)
+	}
+
+	if key.KeyType != cmkapi.KeyTypeBYOK {
+		return nil, ErrInvalidKeyType
 	}
 
 	var authzAction authz.APIAction
 	switch action {
 	case BYOKActionGetImportParams:
 		authzAction = authz.APIActionRead
-		if key.KeyType != cmkapi.KeyTypeBYOK {
-			return nil, errs.Wrapf(ErrInvalidKeyTypeForImportParams,
-				fmt.Sprintf("key type %s is not supported", key.KeyType))
-		}
-		if key.State != cmkapi.KeyStatePENDINGIMPORT {
-			return nil, errs.Wrapf(ErrInvalidKeyStateForImportParams,
-				fmt.Sprintf("key state %s is not supported", key.State))
-		}
 	case BYOKActionImportKeyMaterial:
 		authzAction = authz.APIActionUpdate
-		if key.KeyType != cmkapi.KeyTypeBYOK {
-			return nil, errs.Wrapf(ErrInvalidKeyTypeForImportKeyMaterial,
-				fmt.Sprintf("key type %s is not supported", key.KeyType))
-		}
-		if key.State != cmkapi.KeyStatePENDINGIMPORT {
-			return nil, errs.Wrapf(ErrInvalidKeyStateForImportKeyMaterial,
-				fmt.Sprintf("key state %s is not supported", key.State))
-		}
 	default:
 		return nil, ErrInvalidBYOKAction
 	}
@@ -1533,7 +1512,50 @@ func (km *KeyManager) validateBYOKKey(ctx context.Context, keyID uuid.UUID, acti
 		return nil, err
 	}
 
+	if isPrimaryRegion(key, region) {
+		if key.State != cmkapi.KeyStatePENDINGIMPORT {
+			return nil, ErrInvalidKeyState
+		}
+		return key, nil
+	}
+
+	var replica *model.ReplicaKey
+	for _, r := range key.ReplicaKeys {
+		if r.Region == region {
+			replica = &r
+		}
+	}
+	if replica == nil {
+		return nil, ErrInvalidReplicaRegion
+	}
+	if key.State != cmkapi.KeyStateENABLED {
+		return nil, ErrInvalidKeyState
+	}
+
+	return km.getReplicaKeyState(ctx, key, replica.NativeID)
+}
+
+func (km *KeyManager) getReplicaKeyState(ctx context.Context, key *model.Key, nativeID string) (*model.Key, error) {
+	provider, err := km.GetOrInitProvider(ctx, key)
+	if err != nil {
+		return nil, errs.Wrap(ErrFailedToInitProvider, err)
+	}
+
+	target := *key
+	target.NativeID = &nativeID
+	response, err := km.getKeyFromProvider(ctx, provider, &target)
+	if err != nil {
+		return nil, err
+	}
+	if mapProviderKeyState(key.KeyType, response.Status) != cmkapi.KeyStatePENDINGIMPORT {
+		return nil, ErrInvalidKeyState
+	}
+
 	return key, nil
+}
+
+func isPrimaryRegion(key *model.Key, region string) bool {
+	return region == "" || region == key.Region
 }
 
 func (km *KeyManager) fetchImportParams(ctx context.Context, key *model.Key) (*model.ImportParams, error) {

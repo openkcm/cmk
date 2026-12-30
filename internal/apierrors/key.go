@@ -33,6 +33,14 @@ var (
 
 var key = []errs.ExposedErrors[*APIError]{
 	{
+		InternalErrorChain: []error{manager.ErrInvalidReplicaRegion},
+		ExposedError: &APIError{
+			Code:    "INVALID_REPLICA_REGION",
+			Message: "Replica Region must match a known region",
+			Status:  http.StatusBadRequest,
+		},
+	},
+	{
 		InternalErrorChain: []error{manager.ErrNonEditableCryptoRegionUpdate},
 		ExposedError: &APIError{
 			Code:    "KEY_ACCESS_UPDATE_NOT_ALLOWED",
@@ -373,7 +381,7 @@ var key = []errs.ExposedErrors[*APIError]{
 		},
 	},
 	{
-		InternalErrorChain: []error{manager.ErrInvalidKeyTypeForImportParams},
+		InternalErrorChain: []error{manager.ErrInvalidKeyType},
 		ExposedError: &APIError{
 			Code:    "INVALID_ACTION_FOR_KEY_TYPE",
 			Message: "The action cannot be performed for the key type. Only BYOK keys can get import parameters.",
@@ -381,26 +389,18 @@ var key = []errs.ExposedErrors[*APIError]{
 		},
 	},
 	{
-		InternalErrorChain: []error{manager.ErrInvalidKeyTypeForImportKeyMaterial},
+		InternalErrorChain: []error{manager.ErrInvalidKeyType},
 		ExposedError: &APIError{
 			Code:    "INVALID_ACTION_FOR_KEY_TYPE",
-			Message: "The action cannot be performed for the key type. Only BYOK keys can import key material.",
+			Message: "The action cannot be performed for the key type",
 			Status:  http.StatusBadRequest,
 		},
 	},
 	{
-		InternalErrorChain: []error{manager.ErrInvalidKeyStateForImportParams},
+		InternalErrorChain: []error{manager.ErrInvalidKeyState},
 		ExposedError: &APIError{
 			Code:    "INVALID_KEY_STATE",
-			Message: "Key must be in PENDING_IMPORT state to get import parameters.",
-			Status:  http.StatusBadRequest,
-		},
-	},
-	{
-		InternalErrorChain: []error{manager.ErrInvalidKeyStateForImportKeyMaterial},
-		ExposedError: &APIError{
-			Code:    "INVALID_KEY_STATE",
-			Message: "Key must be in PENDING_IMPORT state to import key material.",
+			Message: "Key must be in PENDING_IMPORT state",
 			Status:  http.StatusBadRequest,
 		},
 	},
