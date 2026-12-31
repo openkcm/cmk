@@ -608,10 +608,11 @@ func TestUpdateWorkflowConfig(t *testing.T) {
 // capturingKeystoreManagement wraps a TestKeystoreManagement and records every
 // GrantTrust call so tests can assert on the Subject and Type values passed.
 type capturingKeystoreManagement struct {
-	inner       *testplugins.TestKeystoreManagement
-	grantCalls  []*keystoremanagement.GrantTrustRequest
-	removeCalls []*keystoremanagement.RemoveTrustRequest
-	renewCalls  []*keystoremanagement.RenewKeystoreRequest
+	inner          *testplugins.TestKeystoreManagement
+	grantCalls     []*keystoremanagement.GrantTrustRequest
+	removeCalls    []*keystoremanagement.RemoveTrustRequest
+	renewCalls     []*keystoremanagement.RenewKeystoreRequest
+	reconcileCalls []*keystoremanagement.ReconcilePermissionsRequest
 }
 
 var _ keystoremanagement.KeystoreManagement = (*capturingKeystoreManagement)(nil)
@@ -655,6 +656,13 @@ func (c *capturingKeystoreManagement) RenewKeystore(
 ) (*keystoremanagement.RenewKeystoreResponse, error) {
 	c.renewCalls = append(c.renewCalls, req)
 	return c.inner.RenewKeystore(ctx, req)
+}
+
+func (c *capturingKeystoreManagement) ReconcilePermissions(
+	ctx context.Context, req *keystoremanagement.ReconcilePermissionsRequest,
+) (*keystoremanagement.ReconcilePermissionsResponse, error) {
+	c.reconcileCalls = append(c.reconcileCalls, req)
+	return c.inner.ReconcilePermissions(ctx, req)
 }
 
 // grantCallsOfType returns GrantTrust calls matching the given TrustType.
@@ -814,9 +822,9 @@ func TestEnsureKeystoreProvisioned(t *testing.T) {
 }
 
 // cryptoCertCfg returns a *config.Config whose CryptoLayer contains one CryptoCert
-// with the given name and CN prefix, embedded as inline YAML.
-func cryptoCertCfg(name, cnPrefix string) *config.Config {
-	yamlVal := "- name: " + name + "\n  subject:\n    commonNamePrefix: " + cnPrefix + "\n"
+// named "crypto-cert-1" with CN prefix "crypto_", embedded as inline YAML.
+func cryptoCertCfg() *config.Config {
+	yamlVal := "- name: crypto-cert-1\n  subject:\n    commonNamePrefix: crypto_\n"
 	return &config.Config{
 		Certificates: config.Certificates{
 			RootCertURL:             testutils.TestCertURL,
@@ -835,14 +843,11 @@ func cryptoCertCfg(name, cnPrefix string) *config.Config {
 func TestSyncCryptoAccessData(t *testing.T) {
 	t.Parallel()
 
-	const (
-		certName = "crypto-cert-1"
-		cnPrefix = "crypto_"
-	)
+	const certName = "crypto-cert-1"
 
 	t.Run("skips GrantTrust(CRYPTO) when subject already matches", func(t *testing.T) {
 		capture := newCapturingKeystoreManagement()
-		cfg := cryptoCertCfg(certName, cnPrefix)
+		cfg := cryptoCertCfg()
 		m, db, tenant := setupTenantConfigManagerWithCerts(
 			t, cfg,
 			testplugins.WithKeystoreManagement(testplugins.Name, capture),
@@ -851,7 +856,7 @@ func TestSyncCryptoAccessData(t *testing.T) {
 
 		// Pre-populate CryptoAccessData with the correct subject so no sync needed.
 		// The subject is formatted as pkix.Name.String(), e.g. "CN=crypto_<tenant>".
-		expectedSubject := "CN=" + cnPrefix + tenant
+		expectedSubject := "CN=crypto_" + tenant
 		ksConfig := testutils.NewKeystoreConfig(func(kc *model.KeystoreConfig) {
 			kc.CryptoAccessData = map[string]model.CryptoConfig{
 				certName: {Subject: expectedSubject, AccessData: model.KeystoreAccessData{}},
@@ -869,7 +874,7 @@ func TestSyncCryptoAccessData(t *testing.T) {
 
 	t.Run("calls GrantTrust(CRYPTO) when entry missing", func(t *testing.T) {
 		capture := newCapturingKeystoreManagement()
-		cfg := cryptoCertCfg(certName, cnPrefix)
+		cfg := cryptoCertCfg()
 		m, db, tenant := setupTenantConfigManagerWithCerts(
 			t, cfg,
 			testplugins.WithKeystoreManagement(testplugins.Name, capture),
@@ -888,13 +893,13 @@ func TestSyncCryptoAccessData(t *testing.T) {
 		cryptoCalls := capture.grantCallsOfType(keystoremanagement.TrustTypeCrypto)
 		require.Len(t, cryptoCalls, 1, "expected exactly one GrantTrust(CRYPTO) call")
 		assert.Equal(t, keystoremanagement.TrustTypeCrypto, cryptoCalls[0].Type)
-		assert.Equal(t, "CN="+cnPrefix+tenant, cryptoCalls[0].Subject)
+		assert.Equal(t, "CN=crypto_"+tenant, cryptoCalls[0].Subject)
 		assert.Empty(t, capture.removeCalls, "expected no RemoveTrust call when entry is new")
 	})
 
 	t.Run("skips GrantTrust(CRYPTO) when entry already exists regardless of subject", func(t *testing.T) {
 		capture := newCapturingKeystoreManagement()
-		cfg := cryptoCertCfg(certName, cnPrefix)
+		cfg := cryptoCertCfg()
 		m, db, tenant := setupTenantConfigManagerWithCerts(
 			t, cfg,
 			testplugins.WithKeystoreManagement(testplugins.Name, capture),
@@ -914,6 +919,78 @@ func TestSyncCryptoAccessData(t *testing.T) {
 
 		assert.Empty(t, capture.removeCalls, "expected no RemoveTrust call")
 		assert.Empty(t, capture.grantCallsOfType(keystoremanagement.TrustTypeCrypto), "expected no GrantTrust(CRYPTO) call when entry already exists")
+	})
+
+	t.Run("triggers ReconcilePermissions when plugin version > stored version", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithRequiredPermissions(2, []string{"kms:Encrypt", "kms:Decrypt"})
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+
+		// Stored version is 0 (default), plugin reports version 2.
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+		require.NoError(t, err)
+
+		require.Len(t, capture.reconcileCalls, 1, "expected exactly one ReconcilePermissions call")
+		assert.Equal(t, uint32(2), capture.reconcileCalls[0].PermissionVersion)
+		assert.Equal(t, []string{"kms:Encrypt", "kms:Decrypt"}, capture.reconcileCalls[0].Permissions)
+	})
+
+	t.Run("skips ReconcilePermissions when plugin version == stored version", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithRequiredPermissions(1, []string{"kms:Encrypt"})
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+
+		// Stored version already matches the plugin version.
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(kc *model.KeystoreConfig) {
+			kc.PermissionVersion = 1
+		}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+		require.NoError(t, err)
+
+		assert.Empty(t, capture.reconcileCalls, "expected no ReconcilePermissions call when version unchanged")
+	})
+
+	t.Run("persists updated PermissionVersion after successful reconciliation", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithRequiredPermissions(3, []string{"kms:GenerateDataKey"})
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+		require.NoError(t, err)
+
+		// Verify the reconciliation was called.
+		require.Len(t, capture.reconcileCalls, 1)
+
+		// Read back stored config and verify PermissionVersion was persisted.
+		r := sql.NewRepository(db)
+		readManager := manager.NewTenantConfigManager(r, testutils.NewTestPlugins(), &config.Config{}, nil, nil, nil)
+		stored, found, err := readManager.GetStoredDefaultKeystoreConfig(ctx)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, uint32(3), stored.PermissionVersion)
 	})
 }
 
@@ -1265,5 +1342,197 @@ func TestSetTenantLimit(t *testing.T) {
 		assert.Equal(t, cfg.Tenant.SystemLimit, *res.Systems)
 		assert.Equal(t, 9, *res.Keys)
 		assert.Equal(t, cfg.Tenant.KeyConfigLimit, *res.KeyConfigs)
+	})
+}
+
+func TestReconcilePermissionsFailureCases(t *testing.T) {
+	t.Run("returns error when GetRequiredPermissions fails", func(t *testing.T) {
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithGetRequiredPermissionsError(ErrForced)
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "GetRequiredPermissions")
+	})
+
+	t.Run("returns error when ReconcilePermissions fails", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		capture.inner.WithReconcilePermissionsError(ErrForced)
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithRequiredPermissions(5, []string{"kms:Encrypt"})
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "ReconcilePermissions")
+	})
+
+	t.Run("PermissionVersion not updated on ReconcilePermissions failure", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		capture.inner.WithReconcilePermissionsError(ErrForced)
+		km := testplugins.NewTestKeyManagement(true, true).
+			WithRequiredPermissions(7, []string{"kms:Encrypt"})
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+		require.Error(t, err)
+
+		// The stored PermissionVersion must remain 0 — the failed reconcile must not persist.
+		r := sql.NewRepository(db)
+		readManager := manager.NewTenantConfigManager(r, testutils.NewTestPlugins(), &config.Config{}, nil, nil, nil)
+		stored, found, readErr := readManager.GetStoredDefaultKeystoreConfig(ctx)
+		require.NoError(t, readErr)
+		require.True(t, found)
+		assert.Equal(t, uint32(0), stored.PermissionVersion)
+	})
+}
+
+func TestGrantTrustFailureCases(t *testing.T) {
+	cfg := &config.Config{
+		Certificates: config.Certificates{
+			RootCertURL:             testutils.TestCertURL,
+			ValidityDays:            config.MinCertificateValidityDays,
+			DefaultTenantCertPrefix: "test_prefix_",
+		},
+	}
+
+	t.Run("returns error when GrantTrust(MANAGEMENT) fails", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		capture.inner.WithGrantTrustError(ErrForced)
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, cfg,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+
+		// Store a config with no KeyManagementConfig so provisionKeyManagementRole is triggered.
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(kc *model.KeystoreConfig) {
+			kc.KeyManagementConfig = model.ManagementConfig{}
+		}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGrantTrustFailed)
+	})
+
+	t.Run("returns error when GrantTrust(CRYPTO) fails", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		capture.inner.WithGrantTrustError(ErrForced)
+
+		cryptoCfg := cryptoCertCfg()
+
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, cryptoCfg,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+
+		// Store a config with no CryptoAccessData so syncCert triggers GrantTrust(CRYPTO).
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(kc *model.KeystoreConfig) {
+			kc.CryptoAccessData = nil
+		}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGrantTrustFailed)
+	})
+}
+
+func TestGetDefaultClientFailureCases(t *testing.T) {
+	// All cases exercise getDefaultClient via GetKeystoreConfig with a CertificateManager
+	// present so that ensureKeystoreProvisioned runs and calls the client lookup methods.
+
+	t.Run("KeyManagementList error propagates through keystore management client lookup", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagementListError(ErrForced),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGetDefaultKeystore)
+	})
+
+	t.Run("empty plugin list returns ErrGetDefaultKeystore", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithNoKeyManagement(),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGetDefaultKeystore)
+	})
+
+	t.Run("plugin present but no default_keystore tag returns ErrGetDefaultKeystore", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		// isDefault=false → no default_keystore tag on the plugin.
+		km := testplugins.NewTestKeyManagement(false, false)
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithKeyManagement(testplugins.Name, km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGetDefaultKeystore)
+	})
+
+	t.Run("plugin has default_keystore tag but name not in clients map returns ErrGetDefaultKeystore", func(t *testing.T) {
+		capture := newCapturingKeystoreManagement()
+		// Plugin's ServiceInfo().Name() returns "TEST" but it is registered under a
+		// different map key, so the clients["TEST"] lookup in getDefaultClient fails.
+		// WithNoKeyManagement clears the default "TEST" entry first so only the
+		// miskeyed plugin remains in the list.
+		km := testplugins.NewTestKeyManagement(true, true)
+		m, db, tenant := setupTenantConfigManagerWithCerts(
+			t, nil,
+			testplugins.WithKeystoreManagement(testplugins.Name, capture),
+			testplugins.WithNoKeyManagement(),
+			testplugins.WithKeyManagement("other-key", km),
+		)
+		ctx := testutils.CreateCtxWithTenant(tenant)
+		storeKsConfig(t, db, tenant, testutils.NewKeystoreConfig(func(_ *model.KeystoreConfig) {}))
+
+		_, err := m.GetKeystoreConfig(ctx)
+
+		require.Error(t, err)
+		assert.ErrorIs(t, err, manager.ErrGetDefaultKeystore)
 	})
 }

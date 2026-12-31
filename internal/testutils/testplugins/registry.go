@@ -14,12 +14,13 @@ import (
 // Registry is a test implementation of serviceapi.Registry that holds native
 // Go service implementations, bypassing the plugin-sdk catalog and gRPC layer.
 type Registry struct {
-	certificateIssuer   certificateissuer.CertificateIssuer
-	identityManagement  identitymanagement.IdentityManagement
-	keystoreManagements map[string]keystoremanagement.KeystoreManagement
-	keyManagements      map[string]keymanagement.KeyManagement
-	notificationSvc     notification.Notification
-	systemInformation   systeminformation.SystemInformation
+	certificateIssuer    certificateissuer.CertificateIssuer
+	identityManagement   identitymanagement.IdentityManagement
+	keystoreManagements  map[string]keystoremanagement.KeystoreManagement
+	keyManagements       map[string]keymanagement.KeyManagement
+	notificationSvc      notification.Notification
+	systemInformation    systeminformation.SystemInformation
+	keyManagementListErr error
 }
 
 // Compile-time assertion that Registry implements serviceapi.Registry.
@@ -72,6 +73,16 @@ func WithSystemInformation(svc systeminformation.SystemInformation) RegistryOpti
 // SystemInformation() returns system_information.ErrNotConfigured.
 func WithNoSystemInformation() RegistryOption {
 	return func(r *Registry) { r.systemInformation = nil }
+}
+
+// WithKeyManagementListError makes KeyManagementList return err.
+func WithKeyManagementListError(err error) RegistryOption {
+	return func(r *Registry) { r.keyManagementListErr = err }
+}
+
+// WithNoKeyManagement clears all key management plugins so KeyManagementList returns an empty list.
+func WithNoKeyManagement() RegistryOption {
+	return func(r *Registry) { r.keyManagements = nil }
 }
 
 // NewRegistry creates a Registry prepopulated with default test service implementations.
@@ -129,6 +140,9 @@ func (r *Registry) KeyManagements() (map[string]keymanagement.KeyManagement, err
 }
 
 func (r *Registry) KeyManagementList() ([]keymanagement.KeyManagement, error) {
+	if r.keyManagementListErr != nil {
+		return nil, r.keyManagementListErr
+	}
 	list := make([]keymanagement.KeyManagement, 0, len(r.keyManagements))
 	for _, svc := range r.keyManagements {
 		list = append(list, svc)

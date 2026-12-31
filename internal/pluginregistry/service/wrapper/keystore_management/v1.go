@@ -198,3 +198,27 @@ func (v1 *V1) RenewKeystore(
 	}
 	return &keystoremanagement.RenewKeystoreResponse{}, nil
 }
+
+func (v1 *V1) ReconcilePermissions(
+	ctx context.Context,
+	req *keystoremanagement.ReconcilePermissionsRequest,
+) (*keystoremanagement.ReconcilePermissionsResponse, error) {
+	cfgValue, err := structpb.NewStruct(req.Config.Values)
+	if err != nil {
+		return nil, fmt.Errorf(errFailedVParseProtoStructMsg, err)
+	}
+	in := &grpckeystoremanagementv1.ReconcilePermissionsRequest{
+		Config:            &grpccommonv1.KeystoreInstanceConfig{Values: cfgValue},
+		Permissions:       req.Permissions,
+		PermissionVersion: req.PermissionVersion,
+	}
+	if err := protovalidate.Validate(in); err != nil {
+		return nil, fmt.Errorf(errFailedValidationMsg, err)
+	}
+
+	_, err = v1.KeystoreProviderPluginClient.ReconcilePermissions(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return &keystoremanagement.ReconcilePermissionsResponse{}, nil
+}

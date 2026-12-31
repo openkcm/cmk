@@ -2374,6 +2374,10 @@ func (f *failingNTimesKeyManagement) ExtractKeyRegion(ctx context.Context, req *
 	return f.inner.ExtractKeyRegion(ctx, req)
 }
 
+func (f *failingNTimesKeyManagement) GetRequiredPermissions(ctx context.Context, req *keymanagement.GetRequiredPermissionsRequest) (*keymanagement.GetRequiredPermissionsResponse, error) {
+	return f.inner.GetRequiredPermissions(ctx, req)
+}
+
 func TestCreateManagedProviderKeyRetry(t *testing.T) {
 	// Zero out the retry delays so the test runs in milliseconds, not minutes.
 	original := *manager.CreateKeyRetryDelay

@@ -31,6 +31,7 @@ type KeystoreManagement interface {
 	GrantTrust(ctx context.Context, req *GrantTrustRequest) (*GrantTrustResponse, error)
 	RemoveTrust(ctx context.Context, req *RemoveTrustRequest) (*RemoveTrustResponse, error)
 	RenewKeystore(ctx context.Context, req *RenewKeystoreRequest) (*RenewKeystoreResponse, error)
+	ReconcilePermissions(ctx context.Context, req *ReconcilePermissionsRequest) (*ReconcilePermissionsResponse, error)
 }
 
 type CreateKeystoreRequest struct {
@@ -95,3 +96,14 @@ type RenewKeystoreRequest struct {
 }
 
 type RenewKeystoreResponse struct{}
+
+type ReconcilePermissionsRequest struct {
+	// Config carries the role-management access data for the keystore.
+	Config common.KeystoreConfig
+	// Permissions is the complete list of permissions the provider principal must hold.
+	Permissions []string
+	// PermissionVersion is the version number from the operations plugin.
+	PermissionVersion uint32
+}
+
+type ReconcilePermissionsResponse struct{}

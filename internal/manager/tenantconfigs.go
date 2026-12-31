@@ -18,6 +18,7 @@ import (
 	"github.com/openkcm/cmk/internal/model"
 	serviceapi "github.com/openkcm/cmk/internal/pluginregistry/service/api"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/common"
+	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keymanagement"
 	"github.com/openkcm/cmk/internal/pluginregistry/service/api/keystoremanagement"
 	"github.com/openkcm/cmk/internal/repo"
 	cmkcontext "github.com/openkcm/cmk/utils/context"
@@ -573,7 +574,12 @@ func (m *TenantConfigManager) ensureKeystoreProvisioned(
 		return false, err
 	}
 
-	return updated || cryptoUpdated, nil
+	permUpdated, err := m.reconcilePermissionsIfNeeded(ctx, ksConfig)
+	if err != nil {
+		return false, err
+	}
+
+	return updated || cryptoUpdated || permUpdated, nil
 }
 
 // provisionKeyManagementRole calls GrantTrust(MANAGEMENT) using the role-management cert
@@ -732,27 +738,82 @@ func (m *TenantConfigManager) getRoleManagementCert(
 	)
 }
 
+// reconcilePermissionsIfNeeded calls GetRequiredPermissions on the operations plugin and,
+// if the declared version exceeds the stored PermissionVersion, calls ReconcilePermissions
+// on the management plugin and updates ksConfig.PermissionVersion. Returns true when updated.
+func (m *TenantConfigManager) reconcilePermissionsIfNeeded(
+	ctx context.Context,
+	ksConfig *model.KeystoreConfig,
+) (bool, error) {
+	opsClient, err := m.getKeyManagementClient()
+	if err != nil {
+		return false, err
+	}
+
+	resp, err := opsClient.GetRequiredPermissions(ctx, &keymanagement.GetRequiredPermissionsRequest{})
+	if err != nil {
+		return false, fmt.Errorf("GetRequiredPermissions: %w", err)
+	}
+
+	if resp.Version <= ksConfig.PermissionVersion {
+		return false, nil
+	}
+
+	client, err := m.getKeystoreManagementClient()
+	if err != nil {
+		return false, err
+	}
+
+	configMap, err := m.buildRoleManagementConfigMap(ctx, ksConfig)
+	if err != nil {
+		return false, err
+	}
+
+	_, err = client.ReconcilePermissions(ctx, &keystoremanagement.ReconcilePermissionsRequest{
+		Config:            common.KeystoreConfig{Values: configMap},
+		Permissions:       resp.Permissions,
+		PermissionVersion: resp.Version,
+	})
+	if err != nil {
+		return false, fmt.Errorf("ReconcilePermissions: %w", err)
+	}
+
+	ksConfig.PermissionVersion = resp.Version
+	return true, nil
+}
+
+func (m *TenantConfigManager) getKeyManagementClient() (keymanagement.KeyManagement, error) {
+	clients, err := m.svcRegistry.KeyManagements()
+	if err != nil {
+		return nil, errs.Wrap(ErrGetDefaultKeystore, err)
+	}
+	return getDefaultClient(m.svcRegistry, clients)
+}
+
 func (m *TenantConfigManager) getKeystoreManagementClient() (keystoremanagement.KeystoreManagement, error) {
 	clients, err := m.svcRegistry.KeystoreManagements()
 	if err != nil {
 		return nil, errs.Wrap(ErrGetDefaultKeystore, err)
 	}
+	return getDefaultClient(m.svcRegistry, clients)
+}
 
-	plugins, err := m.svcRegistry.KeyManagementList()
+// getDefaultClient finds the client whose plugin carries the default_keystore tag.
+func getDefaultClient[T any](registry serviceapi.Registry, clients map[string]T) (T, error) {
+	plugins, err := registry.KeyManagementList()
 	if err != nil || len(plugins) == 0 {
-		return nil, errs.Wrapf(ErrGetDefaultKeystore, "no keystore plugins found")
+		var zero T
+		return zero, errs.Wrapf(ErrGetDefaultKeystore, "no key management plugins found")
 	}
-
 	for _, plugin := range plugins {
 		if pluginHelpers.HasTag(plugin.ServiceInfo().Tags(), constants.DefaultKeyStore) {
-			client, ok := clients[plugin.ServiceInfo().Name()]
-			if ok {
+			if client, ok := clients[plugin.ServiceInfo().Name()]; ok {
 				return client, nil
 			}
 		}
 	}
-
-	return nil, errs.Wrapf(ErrGetDefaultKeystore, "no default keystore management client found")
+	var zero T
+	return zero, errs.Wrapf(ErrGetDefaultKeystore, "no default client found")
 }
 
 // regionsByTechnicalName indexes a slice of Regions by TechnicalName.
